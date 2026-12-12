@@ -1,0 +1,59 @@
+# Changelog
+
+All notable changes to this package are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-12
+
+First release under the `@handijitcom` scope: previously `@handijit/domain-commission` 0.1.2,
+unpublished and used by no program, rebuilt against the service engine's `commission` module.
+The two entries are the same (`@handijitcom/domain-commission`, `/sqlite`). An archive build
+(with its archive peers) and this one were run side by side on 28,000 random calls of the pure
+functions and 40 random SQLite worlds (rule and plan periods over three months); they differ only
+where a split's leftover kuruş go and where a job comes back twice (below). Period totals are
+otherwise the same to the kuruş.
+
+### Changed
+
+- **Renamed** to `@handijitcom/domain-commission` on `@handijitcom/data` 2.1, `decimal` 1,
+  `date` 1 (day arithmetic, formerly `@handijit/tr`'s), `tr` 1.1, `app-kit` 1,
+  `domain-employee` 1 and `domain-party` 1.1; a customer is `party_contact`.
+- Refusals use ORTAK §10's codes (`INVALID`, `NOT_FOUND`, `CONFLICT`, `WRONG_STATUS`, `BLOCKED`,
+  `PERIOD_LOCKED`) with the refusal in `details.reason` (the old code in camelCase);
+  `COMMISSION_REFUSAL_CODES` maps each. An undecided dispute of a hand-written line is its own
+  reason (`lineHasDispute`, `BLOCKED`).
+- One schema step, `COMMISSION_SCHEMA_SQL` (was `COMMISSION_SCHEMA_V1_SQL`), and
+  `COMMISSION_SCHEMA_STEPS`.
+- A per-job amount and a stage's part are split by `decimal` 1's `allocate` (ORTAK §4): the
+  kuruş left go one each to the shares that do not divide evenly, not all to one share.
+- A plan's new revision and a period's hand-written line (an adjustment, an accepted dispute's
+  difference, a removal) move the plan's or the period's version (`parts_changes`), so a form
+  that read it before is refused with `VERSION_CONFLICT`.
+- Rules pick the oldest of equals by code-point order of their instants and ids, not the
+  computer's locale.
+
+### Added
+
+- `COMMISSION_MODULE` for `engine-kit`'s migration chain, after `party` and `employee`.
+- The döküm (`commission-statement`, A4) as a `@handijitcom/doc-template` template
+  (`statementTemplate`, `COMMISSION_STATEMENT_TEMPLATE_KEY`) over `statement.get`'s data
+  (`statementDocumentData`), styled by `@handijitcom/document-theme`: one page per staff member.
+  Both are optional peers, read for their types only.
+- `SalesFact.collected` is documented as net of refunds by the period's end: a refund in the same
+  period lowers the vested base; a clawback takes back only what vested in earlier periods.
+
+### Fixed
+
+- Two returns of one job in a period crashed the compute (`TypeError` on the first return's
+  deduction line); an earlier job's pay is now taken back once per staff member, however many
+  returns name it, in the same period or a later one.
+
+### Removed
+
+- The `program-tools` contract step and its dev dependency (D10).
+
+[Unreleased]: https://github.com/handijit/domain-commission/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/handijit/domain-commission/releases/tag/v1.0.0
