@@ -1,6 +1,6 @@
 {
   "name": "@handijitcom/domain-commission",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Commission and earned pay of Han Dijit desktop programs: pay rules (percentage, per job, hourly, per session, per participant, stage shares, return-job window), tiered sales plans, shares, periods computed from engine facts and rounded once, carry-over, approval lock, differences, disputes, statement and extra payment list.",
   "author": "Ahmet ilhan <ahmetilhan.dev@gmail.com>",
   "license": "MIT",

@@ -212,8 +212,10 @@ tier and what is left to the next) are pure.
 commission, deductions, clawbacks, carried in and out, differences, jobs, payable). The döküm
 (`commission-statement`, A4) is this package's `@handijitcom/doc-template` template:
 `statementTemplate()` is installed in the program's template store under
-`COMMISSION_STATEMENT_TEMPLATE_KEY` and `statementDocumentData({ statement, company, printedOn })`
-is the data it reads, styled by `@handijitcom/document-theme` (one page per staff member); a staff card deleted since is still read for its name and personnel number (the port's
+`COMMISSION_STATEMENT_TEMPLATE_KEY` and `statementDocumentData({ statement, company, printedOn, stageLabel? })`
+is the data it reads, styled by `@handijitcom/document-theme` (one page per staff member;
+`stageLabel(code)` prints a stage share line's stage by its label, `onarim` as "Onarım", the
+code when it gives none); a staff card deleted since is still read for its name and personnel number (the port's
 `get(id, { deleted: true })`), as by `payouts.prepare`. A dispute of a line is opened by its staff member, taken up by the manager and decided; an
 acceptance names its correction and an open period, where it is written as a difference.
 `payouts.prepare` makes an approved period's extra payment list once (personnel number, name, pay

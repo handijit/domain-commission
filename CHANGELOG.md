@@ -6,6 +6,15 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-13
+
+### Added
+
+- **`statementDocumentData`'s `stageLabel`**: a stage's label by its code (`onarim` →
+  "Onarım"). The calculation writes a `stage_share` rule's line note as the stage's code; the
+  statement now prints the caller's label for it (a base line's note only), and the code when
+  there is no function or no label.
+
 ## [1.0.0] - 2026-12-12
 
 First release under the `@handijitcom` scope: previously `@handijit/domain-commission` 0.1.2,

@@ -157,4 +157,34 @@ describe("the statement document", () => {
       }).document.title
     ).toBe("Usta primi {{x}}");
   });
+
+  test("a stage's code in a line's note is shown by the caller's label, the code without one", () => {
+    const { service, november, ali } = world();
+    const statement = service.statement.get(november.id, ali.id);
+    const line = statement.entries[0]?.lines[0];
+    const entry = {
+      ...statement.entries[0],
+      lines: [
+        { ...line, note: "onarim" },
+        { ...line, note: "kabul" },
+        { ...line, note: "" },
+        { ...line, kind: "deduction", note: "onarim" },
+      ],
+    } as never;
+    const notes = (stageLabel?: (code: string) => string | undefined) =>
+      statementDocumentData({
+        statement: { ...statement, entries: [entry] },
+        company,
+        printedOn: "2026-12-01",
+        ...(stageLabel === undefined ? {} : { stageLabel }),
+      }).entries[0]?.lines.map((item) => item.note);
+    const labels: Record<string, string> = { onarim: "Onarım", "": "Boş" };
+    expect(notes((code) => labels[code])).toEqual([
+      "Onarım",
+      "kabul",
+      "",
+      "onarim",
+    ]);
+    expect(notes()).toEqual(["onarim", "kabul", "", "onarim"]);
+  });
 });

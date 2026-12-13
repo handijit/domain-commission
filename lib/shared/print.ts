@@ -23,6 +23,11 @@ type StatementDocumentInput = {
   printedOn: string;
   /** Default `COMMISSION_TEXTS`. */
   texts?: CommissionTexts;
+  /**
+   * A stage's label by its code (`onarim` → "Onarım"), for the note of a `stage_share` rule's
+   * line, which the calculation writes as the stage's code. None, or no label: the code.
+   */
+  stageLabel?: (code: string) => string | null | undefined;
 };
 
 /** One line of a staff member's page as the template reads it. */
@@ -74,7 +79,8 @@ const TOTALS: readonly [LineKind, keyof Statement["entries"][number]][] = [
 
 /**
  * A statement as the data its template reads: the company for the theme's letterhead, the
- * period, and each staff member's lines and totals. Render it with `@handijitcom/doc-template`
+ * period, and each staff member's lines and totals (a stage's code in a line's note shown by
+ * `stageLabel`). Render it with `@handijitcom/doc-template`
  * (`renderDocument`, or the template store's `render` under `COMMISSION_STATEMENT_TEMPLATE_KEY`).
  */
 const statementDocumentData = ({
@@ -82,6 +88,7 @@ const statementDocumentData = ({
   company,
   printedOn,
   texts = COMMISSION_TEXTS,
+  stageLabel,
 }: StatementDocumentInput): StatementDocumentData => {
   const { labels } = texts;
   const { period } = statement;
@@ -106,7 +113,10 @@ const statementDocumentData = ({
             ? labels.lineKind[line.kind]
             : `${labels.lineKind[line.kind]} (${labels.lineState[line.state]})`,
         reference: line.jobId ?? line.sourceId ?? "",
-        note: line.note,
+        note:
+          (line.kind === "base" && line.note !== ""
+            ? stageLabel?.(line.note)
+            : null) ?? line.note,
         baseAmount: line.kind === "base" ? line.baseAmount : null,
         ratePpm: line.ratePpm,
         earnedAmount: line.earnedAmount,
