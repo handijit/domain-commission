@@ -7,8 +7,9 @@ import type { CommissionTexts } from "./texts";
 
 // The statement (prim dökümü) as a document: the data its template reads, built from
 // `statement.get`'s answer, and the template for `@handijitcom/doc-template`. The look is the
-// theme's (`@handijitcom/document-theme`, D29) and the letterhead the program's own company
-// (D30); both engines that pay commission install it with their other documents.
+// theme's (`@handijitcom/document-theme`) and the letterhead the program's own company, never
+// Han Dijit's (ORTAK §15); both engines that pay commission install it with their other
+// documents.
 
 /** The key the statement's template is installed under (`@handijitcom/doc-template`'s store). */
 const COMMISSION_STATEMENT_TEMPLATE_KEY = "commission.statement";
@@ -17,7 +18,7 @@ const COMMISSION_STATEMENT_TEMPLATE_KEY = "commission.statement";
 type StatementDocumentInput = {
   /** `statement.get`'s answer: a whole period, or one staff member's part of it. */
   statement: Statement;
-  /** The program's own company (`data_company`), for the letterhead and the footer (D30). */
+  /** The program's own company (`data_company`), for the letterhead and the footer. */
   company: DocumentCompany;
   /** `YYYY-MM-DD` printed as the issue date. */
   printedOn: string;
@@ -145,7 +146,7 @@ const text = (value: string): string =>
 
 /**
  * The statement's template for `@handijitcom/doc-template` (A4, the theme's letterhead, field
- * boxes, line table and totals; no look of its own, D29): one page per staff member. Install it
+ * boxes, line table and totals; no look of its own): one page per staff member. Install it
  * in the program's template store with its other documents; its headings are the texts'
  * (`COMMISSION_TEXTS` by default) and a user may change the installed template like any other.
  */
