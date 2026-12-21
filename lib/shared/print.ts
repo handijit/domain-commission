@@ -1,7 +1,8 @@
 import type { TemplateDefinition } from "@handijitcom/doc-template";
 import type { DocumentCompany } from "@handijitcom/document-theme";
 
-import type { LineKind, Statement } from "../types/model";
+import type { CommissionSource } from "../types/periods";
+import type { Line, LineKind, Statement } from "../types/model";
 import { COMMISSION_TEXTS } from "./texts";
 import type { CommissionTexts } from "./texts";
 
@@ -29,6 +30,11 @@ type StatementDocumentInput = {
    * line, which the calculation writes as the stage's code. None, or no label: the code.
    */
   stageLabel?: (code: string) => string | null | undefined;
+  /**
+   * A line's source in the user's words (a work order's code, a receipt's number) and, for a line
+   * without a note, what it was. Without it the page prints the ids.
+   */
+  sourceOf?: (line: Line) => CommissionSource | null;
 };
 
 /** One line of a staff member's page as the template reads it. */
@@ -90,6 +96,7 @@ const statementDocumentData = ({
   printedOn,
   texts = COMMISSION_TEXTS,
   stageLabel,
+  sourceOf,
 }: StatementDocumentInput): StatementDocumentData => {
   const { labels } = texts;
   const { period } = statement;
@@ -107,22 +114,29 @@ const statementDocumentData = ({
       name: entry.name,
       code: entry.code ?? "",
       jobs: entry.jobs,
-      lines: entry.lines.map((line) => ({
-        date: line.date,
-        kind:
-          line.state === "normal"
-            ? labels.lineKind[line.kind]
-            : `${labels.lineKind[line.kind]} (${labels.lineState[line.state]})`,
-        reference: line.jobId ?? line.sourceId ?? "",
-        note:
-          (line.kind === "base" && line.note !== ""
-            ? stageLabel?.(line.note)
-            : null) ?? line.note,
-        baseAmount: line.kind === "base" ? line.baseAmount : null,
-        ratePpm: line.ratePpm,
-        earnedAmount: line.earnedAmount,
-        amount: line.amount,
-      })),
+      lines: entry.lines.map((line) => {
+        const source = sourceOf?.(line);
+        return {
+          date: line.date,
+          kind:
+            line.state === "normal"
+              ? labels.lineKind[line.kind]
+              : `${labels.lineKind[line.kind]} (${labels.lineState[line.state]})`,
+          reference:
+            sourceOf === undefined
+              ? (line.jobId ?? line.sourceId ?? "")
+              : (source?.reference ?? ""),
+          note:
+            line.note === ""
+              ? (source?.note ?? "")
+              : ((line.kind === "base" ? stageLabel?.(line.note) : null) ??
+                line.note),
+          baseAmount: line.kind === "base" ? line.baseAmount : null,
+          ratePpm: line.ratePpm,
+          earnedAmount: line.earnedAmount,
+          amount: line.amount,
+        };
+      }),
       totals: TOTALS.filter(([, field]) => entry[field] !== 0).map(
         ([kind, field]) => ({
           label: labels.lineKind[kind],

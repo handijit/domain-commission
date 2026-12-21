@@ -6,8 +6,8 @@
     "target": "ES2023",
     // The pure entry loads in every process and the sqlite entry runs on the connection the
     // program opens; ESLint, dependency-cruiser and scripts/verify-build.mjs keep each entry in
-    // its environment. No entry touches the DOM.
-    "lib": ["ES2023"],
+    // its environment. Only the react entry draws into a page.
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"],
     // One entry reaches another by its published name (section 21), never by a relative path; in
     // the source tree that name points at the entry's barrel. The build keeps it external.

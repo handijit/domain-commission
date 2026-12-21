@@ -1,6 +1,6 @@
 // Checks the built entries against section 21: each imports only what its consumers provide (the
 // pure entry the data contract's packages and app-kit's pure entry, sqlite the pure entry by its
-// published name and data's sqlite entry), ES modules and CommonJS export the same
+// published name, data's sqlite entry and engine-kit, react the screens' packages), ES modules and CommonJS export the same
 // names, and every path package.json promises exists.
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -17,10 +17,27 @@ const ALLOWED_IMPORTS = {
     /^@handijitcom\/app-kit$/,
     /^@handijitcom\/data$/,
     /^@handijitcom\/data\/sqlite$/,
+    /^@handijitcom\/engine-kit$/,
+    /^@handijitcom\/engine-kit\/sqlite$/,
     /^@handijitcom\/tr$/,
     /^@handijitcom\/domain-commission$/,
   ],
+  react: [
+    /^react$/,
+    /^react\/jsx-runtime$/,
+    /^@handijitcom\/data$/,
+    /^@handijitcom\/date$/,
+    /^@handijitcom\/ui$/,
+    /^@handijitcom\/app-kit$/,
+    /^@handijitcom\/app-kit\/react$/,
+    /^@handijitcom\/domain-commission$/,
+  ],
 };
+
+// The react entry needs the peers a page has and is not loaded here.
+const LOADED = Object.keys(ALLOWED_IMPORTS).filter(
+  (entry) => entry !== "react"
+);
 
 const failures = [];
 const fail = (message) => failures.push(message);
@@ -47,7 +64,7 @@ for (const [entry, allowed] of Object.entries(ALLOWED_IMPORTS)) {
 // Same names from both formats. The entries import each other by the package's own name, which
 // resolves to this package's build (self-reference through "exports").
 const require = createRequire(import.meta.url);
-for (const entry of Object.keys(ALLOWED_IMPORTS)) {
+for (const entry of LOADED) {
   const esmNames = Object.keys(
     await import(pathToFileURL(`build/${entry}.mjs`).href)
   ).sort();

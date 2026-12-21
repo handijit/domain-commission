@@ -18,6 +18,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   COMMISSION_MODULE,
+  COMMISSION_RULE_BASIS_SQL,
   COMMISSION_SCHEMA_SQL,
   COMMISSION_SCHEMA_STEPS,
   COMMISSION_SCHEMA_VERSION,
@@ -35,15 +36,18 @@ const fresh = () => {
 };
 
 describe("the module's tables", () => {
-  test("the migration makes the declared tables with their columns, in one step", () => {
+  test("the migration makes the declared tables with their columns", () => {
     const db = fresh();
     expect(commissionSchemaVersion(db)).toBe(0);
     expect(migrateCommissionSchema(db)).toEqual({
       from: 0,
       to: COMMISSION_SCHEMA_VERSION,
     });
-    expect(commissionSchemaVersion(db)).toBe(1);
-    expect(COMMISSION_SCHEMA_STEPS).toEqual([COMMISSION_SCHEMA_SQL]);
+    expect(commissionSchemaVersion(db)).toBe(2);
+    expect(COMMISSION_SCHEMA_STEPS).toEqual([
+      COMMISSION_SCHEMA_SQL,
+      COMMISSION_RULE_BASIS_SQL,
+    ]);
     expect(COMMISSION_SCHEMA_SQL).toContain("CREATE TABLE commission_line");
     expect(COMMISSION_MODULE).toMatchObject({
       name: "commission",
@@ -70,6 +74,21 @@ describe("the module's tables", () => {
       if (table.search.length > 0) declared.push("search");
       expect(columns.sort(), table.name).toEqual(declared.sort());
     }
+  });
+
+  test("a file of the first version keeps its rules, with no basis", () => {
+    const db = fresh();
+    migrateCommissionSchema(db);
+    db.exec("ALTER TABLE commission_rule DROP COLUMN basis");
+    db.exec("UPDATE commission_schema SET version = 1");
+    db.exec(
+      `INSERT INTO commission_rule (id, version, created_at, updated_at, name, method, currency)
+       VALUES ('0193a3c4-7e21-7a3b-9c4d-000000000001', 1, '2026-11-12T07:00:00.000Z', '2026-11-12T07:00:00.000Z', 'x', 'per_job', 'TRY')`
+    );
+    expect(migrateCommissionSchema(db)).toEqual({ from: 1, to: 2 });
+    expect(db.prepare("SELECT name, basis FROM commission_rule").all()).toEqual(
+      [{ name: "x", basis: "" }]
+    );
   });
 
   test("the registry orders the synced tables after the ones they point at", () => {

@@ -29,6 +29,7 @@ const rule = defineTable({
       specName: "personel_id",
     },
     method: { type: "text", specName: "yontem" },
+    basis: { type: "text", specName: "taban" },
     rate_ppm: { ...PPM, nullable: true, specName: "oran" },
     amount: { ...KURUS, nullable: true, specName: "tutar" },
     min_participants: {

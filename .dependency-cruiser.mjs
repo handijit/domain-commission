@@ -7,7 +7,8 @@ export default library({
   layers: {
     index: { path: "^lib/(index\\.ts$|shared/|types/)", environment: "shared" },
     sqlite: { environment: "main" },
+    react: { environment: "renderer" },
   },
   // The entry barrels are what consumers import; nothing in lib/ imports them by path.
-  entries: ["^lib/(index|sqlite)\\.ts$"],
+  entries: ["^lib/(index|sqlite|react)\\.ts$"],
 });

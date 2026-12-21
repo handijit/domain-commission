@@ -21,6 +21,7 @@ type RuleRow = {
   name: string;
   staff_id: string | null;
   method: Rule["method"];
+  basis: string;
   rate_ppm: number | null;
   amount: number | null;
   min_participants: number | null;
@@ -42,6 +43,7 @@ const toRule = (row: RuleRow): Rule => ({
   name: row.name,
   staffId: row.staff_id,
   method: row.method,
+  basis: row.basis,
   ratePpm: row.rate_ppm,
   amount: row.amount,
   minParticipants: row.min_participants,
@@ -72,6 +74,7 @@ const createRules = (x: Context): RulesPart => {
         name: value.name,
         staff_id: value.staffId,
         method: value.method,
+        basis: value.basis,
         rate_ppm: value.ratePpm,
         amount: value.amount,
         min_participants: value.minParticipants,

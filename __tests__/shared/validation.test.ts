@@ -29,11 +29,19 @@ const rule = (input: Partial<RuleInput>) =>
   );
 
 describe("rule checks", () => {
+  test("a basis is the engine's short code", () => {
+    expect(rule({ basis: "collected" }).value?.basis).toBe("collected");
+    expect(Object.keys(rule({ basis: "x".repeat(41) }).fields)).toEqual([
+      "basis",
+    ]);
+  });
+
   test("a valid rule comes back whole, with its defaults", () => {
     const { value, fields } = rule({ name: "  İşçilik  " });
     expect(fields).toEqual({});
     expect(value).toEqual({
       name: "İşçilik",
+      basis: "",
       staffId: null,
       method: "percent",
       ratePpm: 100_000,

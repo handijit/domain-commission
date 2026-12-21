@@ -1,0 +1,138 @@
+import type { PaymentMethod } from "@handijitcom/domain-employee";
+
+import type {
+  ComputeResult,
+  Line,
+  Period,
+  PeriodStatus,
+  RefundFact,
+  ReturnFact,
+  Rule,
+  Statement,
+  WorkFact,
+} from "./model";
+
+// What an engine's period operations take and answer (`commissionPeriods`, `/react`).
+
+/** The days of a period, both in it. */
+type PeriodDays = { readonly startsOn: string; readonly endsOn: string };
+
+/** A line's source in the user's words. */
+type CommissionSource = {
+  /** What the user knows it by ("IE000041 · 34 ABC 123"); null for none. */
+  readonly reference: string | null;
+  /** The record a click opens; null for none. */
+  readonly recordId: string | null;
+  /** What the line was ("Fren balatası değişimi"). */
+  readonly note?: string;
+};
+
+/** What an engine hands over for a period's days. */
+type PeriodFacts = {
+  readonly facts: readonly WorkFact[];
+  readonly returns?: readonly ReturnFact[];
+  readonly refunds?: readonly RefundFact[];
+};
+
+/** The rules as an engine may read them while it gathers its facts. */
+type RuleReader = {
+  readonly active: readonly Rule[];
+  /** The rule a fact is paid by (its method, its `basis`), or undefined. */
+  readonly ruleOf: (fact: WorkFact) => Rule | undefined;
+};
+
+/** One source of a person's pay: a job with its lines together, or a line of its own. */
+type CommissionBasisSource = {
+  readonly reference: string;
+  readonly recordId: string | null;
+  readonly baseAmount: number;
+  readonly amount: number;
+};
+
+/** A person's part of a period and what it comes from. */
+type CommissionBasis = {
+  readonly staffId: string;
+  readonly name: string;
+  readonly jobs: number;
+  readonly baseAmount: number;
+  readonly commissionAmount: number;
+  /** What return jobs and refunds took back (below zero). */
+  readonly deductionAmount: number;
+  readonly payableAmount: number;
+  readonly sources: readonly CommissionBasisSource[];
+};
+
+/** A month and its period, if one was computed. */
+type CommissionMonth = PeriodDays & {
+  readonly month: string;
+  readonly label: string;
+  /** Whether the month's last day is behind; a job done after the approval is in no period. */
+  readonly isOver: boolean;
+  readonly period: Period | null;
+  readonly entries: readonly CommissionBasis[];
+};
+
+/** A period that pays a person something, for their page. */
+type StaffCommission = PeriodDays & {
+  readonly periodId: string;
+  readonly label: string;
+  readonly status: PeriodStatus;
+  readonly payableAmount: number;
+  readonly sources: readonly CommissionBasisSource[];
+};
+
+/** A period to compute: one there is, or the days of a new one. */
+type ComputePeriodInput =
+  | { readonly id: string; readonly version: number }
+  | (PeriodDays & { readonly label?: string | undefined });
+
+type PayPeriodInput = {
+  readonly id: string;
+  readonly version: number;
+  readonly paidOn: string;
+  readonly method: PaymentMethod;
+};
+
+/** An engine's periods (`commissionPeriods`). */
+type CommissionPeriods = {
+  /** The rule periods, the latest first. */
+  readonly list: () => Period[];
+  /** A month's period (`YYYY-MM`) with each person's pay. */
+  readonly month: (month: string) => CommissionMonth;
+  /** Computes a period from the engine's facts, making it first when it is new. */
+  readonly compute: (input: ComputePeriodInput) => ComputeResult;
+  /**
+   * Makes a computed period final: its lines never change again. It is computed once more, and
+   * refused (`periodChanged`) when anyone's pay is not what was shown. With `account`, each
+   * person's pay goes to their account in the same transaction.
+   */
+  readonly approve: (id: string, version: number) => Period;
+  /** Pays an approved period's people through `money` and marks it paid, once. */
+  readonly pay: (input: PayPeriodInput) => Period;
+  readonly statement: (id: string, staffId?: string) => Statement;
+  /** Each person's part of a period and its sources. */
+  readonly basis: (id: string, staffId?: string) => CommissionBasis[];
+  /** What the last twelve periods pay a person. */
+  readonly ofStaff: (staffId: string) => StaffCommission[];
+  /** A line's source, as `sourceOf` names it; for the printed statement. */
+  readonly sourceOf: (line: Line) => CommissionSource | null;
+};
+
+/** What the period channels do. */
+type CommissionPeriodAction =
+  "list" | "month" | "compute" | "approve" | "pay" | "statement" | "ofStaff";
+
+export type {
+  CommissionBasis,
+  CommissionBasisSource,
+  CommissionMonth,
+  CommissionPeriodAction,
+  CommissionPeriods,
+  CommissionSource,
+  ComputePeriodInput,
+  PayPeriodInput,
+  PeriodDays,
+  PeriodFacts,
+  RuleReader,
+  StaffCommission,
+};

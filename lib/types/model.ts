@@ -69,6 +69,11 @@ type Rule = RecordMeta & {
   /** The staff member the rule is for, or null for everyone it scopes. */
   staffId: string | null;
   method: RuleMethod;
+  /**
+   * What the rule is paid on, a code of the engine's (`collected`, `less_cost`); empty for its
+   * usual one. The engine reads it when it makes a fact's amount; the calculation does not.
+   */
+  basis: string;
   /** `percent`, and `stage_share` on a share of the amount: the rate. */
   ratePpm: number | null;
   /** The amount per job, hour, session or participant, or a `stage_share` fixed pay. */
@@ -93,6 +98,7 @@ type RuleInput = {
   name: string;
   staffId?: string | null;
   method: RuleMethod;
+  basis?: string;
   ratePpm?: number | null;
   amount?: number | null;
   minParticipants?: number | null;
@@ -329,6 +335,24 @@ type ReturnFact = {
   date: string;
 };
 
+/**
+ * A sale or a job cancelled or given back after a rule period paid for it: the period of the day it
+ * happened takes back what the source paid each of its staff, by the rule that paid it, however
+ * the rules changed since. A period not approved yet needs none: the engine leaves the fact out.
+ */
+type RefundFact = {
+  /** The source that was paid: the fact's; of a per-job rule's pay, the job. */
+  sourceType: string;
+  sourceId: string;
+  /** What gave it back (a refund receipt): it takes from the source once. */
+  refundType: string;
+  refundId: string;
+  /** The day of the refund, inside the period. */
+  date: string;
+  /** The part given back (400 of 1000, 1 session of 3). Left out: all that is left. */
+  part?: { taken: number; of: number };
+};
+
 /** A sales line an engine hands a plan period (an invoice line, or an imported one). */
 type SalesFact = {
   sourceType: string;
@@ -425,6 +449,7 @@ type TargetMapping = {
 type ComputeInput = {
   facts?: readonly WorkFact[];
   returns?: readonly ReturnFact[];
+  refunds?: readonly RefundFact[];
   sales?: readonly SalesFact[];
   targets?: readonly Target[];
   participants?: readonly Participant[];
@@ -439,7 +464,9 @@ type ComputeWarning = {
     | "unknown_stage"
     | "stage_without_staff"
     | "no_target"
-    | "shares_over_whole";
+    | "shares_over_whole"
+    /** `commissionPeriods`: an approved period already paid for the source. */
+    | "already_paid";
   sourceType: string | null;
   sourceId: string | null;
   staffId: string | null;
@@ -479,7 +506,7 @@ type Line = RecordMeta & {
   /** What the line pays in its period (hak edilen less what is taken back). */
   amount: number;
   state: LineState;
-  /** The line this one carries in, or the period an adjustment corrects. */
+  /** The line this one carries in, the period an adjustment corrects or the refunded source. */
   refType: string | null;
   refId: string | null;
   note: string;
@@ -632,6 +659,7 @@ export type {
   PlanScope,
   PlanWithRevisions,
   RecordMeta,
+  RefundFact,
   ReturnFact,
   Rule,
   RuleInput,

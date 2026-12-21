@@ -60,6 +60,12 @@ import {
   statementDocumentData,
   statementTemplate,
 } from "./shared/print";
+import {
+  commissionPeriodChannels,
+  commissionPeriodOperations,
+} from "./shared/period-channels";
+import { isPeriodMonth, monthDays, periodLabel } from "./shared/period-days";
+import { COMMISSION_RULE_FIELDS } from "./shared/rule-fields";
 import { targetsFromGoal } from "./shared/targets";
 import { COMMISSION_TEXTS } from "./shared/texts";
 import {
@@ -85,26 +91,32 @@ export {
   COMMISSION_ERROR_REVIVERS,
   COMMISSION_RECORD_TYPES,
   COMMISSION_REFUSAL_CODES,
+  COMMISSION_RULE_FIELDS,
   COMMISSION_STATEMENT_TEMPLATE_KEY,
   COMMISSION_TEXTS,
   COMMISSION_WRITE_METHODS,
   CommissionError,
   commissionError,
+  commissionPeriodChannels,
+  commissionPeriodOperations,
   createCommissionClient,
   createCommissionDispatcher,
   DISPUTE_STATUSES,
   exact,
   hasErrors,
   isCommissionError,
+  isPeriodMonth,
   LEAVER_RULES,
   LIMITS,
   LINE_KINDS,
   LINE_ORIGINS,
   LINE_STATES,
   LINE_UNITS,
+  monthDays,
   OVERDUE_ACTIONS,
   PERIOD_KINDS,
   PERIOD_STATUSES,
+  periodLabel,
   lineDraft,
   pickRule,
   PLAN_BASES,
@@ -140,9 +152,11 @@ export type {
   LineDraft,
   PlanCalculationInput,
   PriorSale,
+  RefundInput,
   RuleCalculationInput,
   RuleData,
   SampleTerms,
+  SourceLine,
 } from "./shared/calculate";
 export type {
   CommissionErrorCode,
@@ -192,3 +206,4 @@ export type {
   TierId,
 } from "./types/ids";
 export type * from "./types/model";
+export type * from "./types/periods";

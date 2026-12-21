@@ -250,6 +250,7 @@ type CheckedRule = {
   name: string;
   staffId: string | null;
   method: RuleInput["method"];
+  basis: string;
   ratePpm: number | null;
   amount: number | null;
   minParticipants: number | null;
@@ -354,6 +355,8 @@ const validateRuleInput = (
     name: f.text("name", input.name, LIMITS.name, true),
     staffId: f.id("staffId", input.staffId),
     method,
+    basis:
+      (input.basis ?? "") === "" ? "" : f.code("basis", input.basis as string),
     ratePpm,
     amount,
     minParticipants,

@@ -14,7 +14,8 @@ import type { CommissionTexts } from "./texts";
  * - `INVALID`: an input to correct (`fields` names each field and what to do).
  * - `NOT_FOUND`: the record (a rule, a plan, a period, a line, a dispute, a staff card, a list
  *   row) does not exist (any more).
- * - `CONFLICT`: overlapping periods, a second open dispute of a line, a list row exported already.
+ * - `CONFLICT`: overlapping periods, a second open dispute of a line, a list row exported already,
+ *   a period whose jobs or rules changed since it was computed.
  * - `WRONG_STATUS`: the period or the dispute is not in a status the operation takes.
  * - `BLOCKED`: something stands in the way (an undecided dispute, a plan without a revision on
  *   the day, a computed line that only a recompute changes).
@@ -47,6 +48,7 @@ const COMMISSION_REFUSAL_CODES: Readonly<
   periodOverlaps: "CONFLICT",
   disputeOpen: "CONFLICT",
   payoutExported: "CONFLICT",
+  periodChanged: "CONFLICT",
   periodNotComputed: "WRONG_STATUS",
   periodStatus: "WRONG_STATUS",
   periodNoSteps: "WRONG_STATUS",

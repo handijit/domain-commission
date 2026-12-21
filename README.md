@@ -9,7 +9,9 @@ Commission and earned pay of Han Dijit's desktop programs (the service engine's 
 module), in plain TypeScript on `@handijitcom/data`'s contract layer: **pay rules**, **sales
 commission plans**, **periods** computed from the facts an engine hands in and rounded once at
 the result, their **approval and payment**, **differences**, **disputes**, the **statement**
-(döküm) and the **extra payment list** the accounting export reads.
+(döküm) and the **extra payment list** the accounting export reads. Over them, what an engine
+plugs in as it is: its **monthly periods** with their channels, the **rule record** and the
+**screens** (the period wizard, the periods, a person's Prim tab).
 
 - **Who uses it:** the service engine (Oto Servis, Telefon: labour percentage or per-job pay,
   stage shares, the 30-day return-job deduction; P1–P8), and later the membership engine
@@ -25,6 +27,9 @@ the result, their **approval and payment**, **differences**, **disputes**, the *
 - [Installation](#installation)
 - [Quick start](#quick-start)
 - [The service](#the-service)
+- [An engine's periods](#an-engines-periods)
+- [The rule record](#the-rule-record)
+- [Screens](#screens)
 - [Tables](#tables)
 - [Errors](#errors)
 - [Migrating from @handijit/domain-commission](#migrating-from-handijitdomain-commission)
@@ -33,22 +38,24 @@ the result, their **approval and payment**, **differences**, **disputes**, the *
 ## Requirements
 
 - Node.js 24 or later (`node:sqlite`), or Electron's utility process.
-- Peers: `@handijitcom/data` ^2.1, `@handijitcom/decimal` ^1, `@handijitcom/date` ^1,
-  `@handijitcom/tr` ^1.1, `@handijitcom/app-kit` ^1, `@handijitcom/domain-employee` ^1 and
-  `@handijitcom/domain-party` ^1.1; for the döküm, `@handijitcom/doc-template` ^1 and
+- Peers: `@handijitcom/data` ^2.6.1, `@handijitcom/decimal` ^1, `@handijitcom/date` ^1,
+  `@handijitcom/tr` ^1.1, `@handijitcom/app-kit` ^7, `@handijitcom/engine-kit` ^2.1,
+  `@handijitcom/domain-employee` ^1.5 and `@handijitcom/domain-party` ^1.1; for `/react`,
+  `@handijitcom/ui` ^4.16 and `react` ^19 (optional); for the döküm, `@handijitcom/doc-template` ^1 and
   `@handijitcom/document-theme` ^1.2 (optional, types only). A staff member is `domain-employee`'s `employee_staff` and a
   customer `domain-party`'s `party_contact`, both by foreign key: their migrations run first.
 
 ## Installation
 
 ```sh
-npm install @handijitcom/domain-commission @handijitcom/data @handijitcom/decimal @handijitcom/date @handijitcom/tr @handijitcom/app-kit @handijitcom/domain-employee @handijitcom/domain-party
+npm install @handijitcom/domain-commission @handijitcom/data @handijitcom/decimal @handijitcom/date @handijitcom/tr @handijitcom/app-kit @handijitcom/engine-kit @handijitcom/domain-employee @handijitcom/domain-party
 ```
 
-| Entry                                   | Where                                   | What                                                                                                                |
-| --------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `@handijitcom/domain-commission`        | anywhere (main, data process, renderer) | vocabularies, texts, `CommissionError`, input checks, the calculation, the plan screens' figures, the bridge client |
-| `@handijitcom/domain-commission/sqlite` | the data process                        | tables, migration, `COMMISSION_MODULE`, `createCommissionService`                                                   |
+| Entry                                   | Where                                   | What                                                                                                                                  |
+| --------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `@handijitcom/domain-commission`        | anywhere (main, data process, renderer) | vocabularies, texts, `CommissionError`, input checks, the calculation, the plan screens' figures, the bridge client                   |
+| `@handijitcom/domain-commission/sqlite` | the data process                        | tables, migration, `COMMISSION_MODULE`, `createCommissionService`, `commissionPeriods`, `commissionPeriodOps`, `commissionRuleRecord` |
+| `@handijitcom/domain-commission/react`  | a program's window                      | `CommissionProvider`, `CommissionPeriodWizard`, `CommissionPeriodsCard`, `CommissionTab`                                              |
 
 ## Quick start
 
@@ -142,7 +149,12 @@ its amount or a fixed amount, split by its stages' shares and each stage's part 
 A rule may be a staff member's own, scoped by fact attributes (`{ repairType: ["mekanik"] }`,
 `{ sessionType: ["grup"], branch: ["piyano"] }`) and dated; a fact is paid by the most specific
 rule in force on its day (the staff member's own, then the most scope keys, then the oldest).
-`returnWindowDays` is the pilot's return-job window.
+`returnWindowDays` is the return-job window. `basis` is the engine's own code of what the rule is
+paid on (net or list price, invoiced or collected): the engine reads it when it makes a fact's
+amount; the calculation does not.
+
+A rule that changes within a period is two rules with dates (`validUntil`, `validFrom`): each day
+is paid by the rule of that day. A final period keeps what it paid whatever its rules become.
 
 ### Periods and the calculation
 
@@ -155,7 +167,10 @@ stay):
   `returnJob: true` and enters neither the base nor the jobs; a returned invoice's labour is a
   negative fact on the return's day) and `returns` (`ReturnFact`: the earlier job's staff give back
   what it paid them under a rule with a window, written to the period of the confirmation, once
-  per earlier job and staff member, even when the earlier period is locked);
+  per earlier job and staff member, even when the earlier period is locked) and `refunds`
+  (`RefundFact`: a source cancelled or refunded, whole or in `part`, takes back what it paid its
+  staff, in the period of the refund's day; once per `refundId`, never more than was paid, and
+  not again when a return job already took the job back);
 - a plan period takes `sales` (`SalesFact`), `targets` (from `domain-goal`) and `participants`.
   The engine resolves the goal for the period's days (`goals.resolve`) and hands the entries to
   `targetsFromGoal(entries, { scope, participants })`: a staff member's target (`employee.staff`)
@@ -215,7 +230,7 @@ commission, deductions, clawbacks, carried in and out, differences, jobs, payabl
 `COMMISSION_STATEMENT_TEMPLATE_KEY` and `statementDocumentData({ statement, company, printedOn, stageLabel? })`
 is the data it reads, styled by `@handijitcom/document-theme` (one page per staff member;
 `stageLabel(code)` prints a stage share line's stage by its label, `onarim` as "Onarım", the
-code when it gives none); a staff card deleted since is still read for its name and personnel number (the port's
+code when it gives none, and `sourceOf(line)` names a line's source in words, so no id is printed); a staff card deleted since is still read for its name and personnel number (the port's
 `get(id, { deleted: true })`), as by `payouts.prepare`. A dispute of a line is opened by its staff member, taken up by the manager and decided; an
 acceptance names its correction and an open period, where it is written as a difference.
 `payouts.prepare` makes an approved period's extra payment list once (personnel number, name, pay
@@ -227,23 +242,100 @@ code, gross amount); `payouts.markExported` marks the rows a file took, once.
 answers a renderer's `createCommissionClient` in the data process and refuses the writes while a
 program is read only; `asCommissionClient` is the same round trip in one process.
 
+## An engine's periods
+
+`commissionPeriods(data, commission, options)` is an engine's months: it computes a period from
+the facts the engine gathers, shows each person's pay with what it comes from, makes the period
+final and hands the pay over.
+
+```ts
+const periods = commissionPeriods(data, commission, {
+  facts: ({ startsOn, endsOn }, rules) => ({
+    facts: labourOf(startsOn, endsOn),
+    refunds: refundsOf(startsOn, endsOn),
+  }),
+  sourceOf: (line) => orderOf(line.jobId), // { reference: "IE000041 · 34 ABC 123", recordId }
+  account: createStaffAccount(data, employee, { money, contacts }),
+});
+const ops = commissionPeriodOps(world, periods);
+```
+
+| Method                                 | What                                                                                     |
+| -------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `list()`                               | the rule periods, newest first                                                           |
+| `month("2026-12")`                     | the month's period, if any, each person's pay and sources, and whether the month is over |
+| `compute({ id, version })`             | computes the period again; `{ startsOn, endsOn, label? }` makes it first                 |
+| `approve(id, version)`                 | makes the period final                                                                   |
+| `pay({ id, version, paidOn, method })` | pays an approved period, once (with `money`)                                             |
+| `statement`, `basis`, `ofStaff`        | the lines, each person's part by source, and a person's last twelve periods              |
+
+- **A source is paid once.** A fact whose source (for a per-job rule, its job) an approved period
+  already paid is left out with the warning `already_paid`; after a full refund it may be paid
+  again. A sale paid as it is collected therefore names each collection as its source.
+- **What is approved is what was shown.** The approval computes once more in its transaction and
+  is refused (`periodChanged`) when anyone's pay is different.
+- **One way to pay.** With `account` (`domain-employee`'s `createStaffAccount`) the approval posts
+  each person's pay to their staff account and it is paid from there. With `money` (the same port
+  as the staff account's) the engine pays the period itself: one movement a person, marked paid in
+  the same transaction. Both together are a `TypeError`; with neither the period is only final.
+- **Undo.** A compute is one undo step. The approval and the payment are not undone: a later
+  correction is a refund or a difference in the next period.
+
+`commissionPeriodOps(world, periods, { module?, channel?, pay?, texts? })` serves them on the
+channels `commissionPeriodChannels(prefix)` names (`commission.period.compute`,
+`commission.month`…); `commissionPeriodOperations(prefix, { pay })` is their access for the
+engine's channel list.
+
+## The rule record
+
+`commissionRuleRecord(commission, { scopes })` is the pay rule as `engine-kit`'s `RecordService`,
+for `serviceRecordOps`; `COMMISSION_RULE_FIELDS` has its fields for `defineRecord`. `scopes` maps
+an engine's list fields to the fact attributes they narrow (`{ services: "service" }`). `rate` is
+a percentage with two decimals. A save keeps the fields it does not name, and a refusal names the
+record's own fields.
+
+## Screens
+
+```tsx
+<CommissionProvider
+  call={call}
+  person="Usta"
+  job="İş emri"
+  jobs="İş emirleri"
+  base="İşçilik matrahı"
+  onOpenPerson={openPerson}
+  onOpenSource={openWorkOrder}
+  onPrint={printStatement}
+>
+  <CommissionPeriodWizard onClose={back} />
+</CommissionProvider>
+```
+
+- `CommissionPeriodWizard`: "Ayın primini hesapla": the month, each person's prim with its
+  sources, the approval. It opens on the last month that ended, or on `month`.
+- `CommissionPeriodsCard`: the periods with their state; with the provider's `pays`, "Öde".
+- `CommissionTab`: a person's Prim tab, source by source.
+
+Every sentence is in `COMMISSION_SCREEN_TEXTS` and changes with the provider's `texts`.
+
 ## Tables
 
-One schema step (`COMMISSION_SCHEMA_SQL`); `COMMISSION_MODULE` gives the module to `engine-kit`'s
+Two schema steps (`COMMISSION_SCHEMA_SQL`, then `COMMISSION_RULE_BASIS_SQL`, which adds a rule's
+`basis`); `COMMISSION_MODULE` gives the module to `engine-kit`'s
 migration chain, after `party` and `employee`.
 
-| Table                      | Class | What                                                                                     |
-| -------------------------- | ----- | ---------------------------------------------------------------------------------------- |
-| `commission_rule`          | main  | a pay rule: method, rate or amount, floor, return window, stages, scope, staff and dates |
-| `commission_plan`          | main  | a sales commission plan: name, individual or team, period length                         |
-| `commission_plan_revision` | main  | a revision of a plan's terms from its first day                                          |
-| `commission_tier`          | main  | a revision's tier: from an achievement to the next, its rate or unit amount              |
-| `commission_multiplier`    | main  | a product group's multiplier in a revision, by the invoice day                           |
-| `commission_share`         | main  | a customer's or a sales line's sales credited to a representative from a day             |
-| `commission_period`        | main  | a period: days, status, approval chain, payment                                          |
-| `commission_line`          | main  | a line of a period: base, deduction, clawback, carry in or out, difference               |
-| `commission_dispute`       | main  | a dispute of a line: reason, attachment, decisions, correction                           |
-| `commission_extra_payment` | main  | a row of an approved period's extra payment list, and the file it went to                |
+| Table                      | Class | What                                                                                            |
+| -------------------------- | ----- | ----------------------------------------------------------------------------------------------- |
+| `commission_rule`          | main  | a pay rule: method, basis, rate or amount, floor, return window, stages, scope, staff and dates |
+| `commission_plan`          | main  | a sales commission plan: name, individual or team, period length                                |
+| `commission_plan_revision` | main  | a revision of a plan's terms from its first day                                                 |
+| `commission_tier`          | main  | a revision's tier: from an achievement to the next, its rate or unit amount                     |
+| `commission_multiplier`    | main  | a product group's multiplier in a revision, by the invoice day                                  |
+| `commission_share`         | main  | a customer's or a sales line's sales credited to a representative from a day                    |
+| `commission_period`        | main  | a period: days, status, approval chain, payment                                                 |
+| `commission_line`          | main  | a line of a period: base, deduction, clawback, carry in or out, difference                      |
+| `commission_dispute`       | main  | a dispute of a line: reason, attachment, decisions, correction                                  |
+| `commission_extra_payment` | main  | a row of an approved period's extra payment list, and the file it went to                       |
 
 Amounts are kuruş in lira (`currency` pinned to TRY), rates and shares parts per million,
 quantities ten thousandths. `commission_schema` (auxiliary) holds the module's schema version.
@@ -259,7 +351,7 @@ ORTAK §10 code and the refusal in `details.reason` (`COMMISSION_REFUSAL_CODES` 
 | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `INVALID`       | `invalid` (with `fields`)                                                                                                   |
 | `NOT_FOUND`     | `notFound`, `staffNotFound`, `planNotFound`, `periodNotFound`, `lineNotFound`, `disputeNotFound`                            |
-| `CONFLICT`      | `periodOverlaps`, `disputeOpen`, `payoutExported`                                                                           |
+| `CONFLICT`      | `periodOverlaps`, `periodChanged`, `disputeOpen`, `payoutExported`                                                          |
 | `WRONG_STATUS`  | `periodNotComputed`, `periodStatus`, `periodNoSteps`, `approvalStep`, `disputeStatus`, `targetNotOpen`, `payoutNotApproved` |
 | `BLOCKED`       | `noRevision`, `periodHasDisputes`, `lineHasDispute`, `lineNotManual`                                                        |
 | `PERIOD_LOCKED` | `periodLocked`: an approved or paid period never changes; a correction is a difference line in a later period               |

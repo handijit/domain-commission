@@ -6,15 +6,18 @@ import { brotliCompressSync, gzipSync } from "node:zlib";
 // bundler minifies), so the budgets catch an accidentally bundled peer or a copy of another
 // entry.
 const BUDGETS = {
-  "build/index.mjs": 21_900,
-  "build/sqlite.mjs": 18_000,
+  "build/index.mjs": 26_600,
+  "build/sqlite.mjs": 23_400,
+  "build/react.mjs": 6_900,
 };
 const OUTPUTS = [
   ...Object.keys(BUDGETS),
   "build/index.cjs",
   "build/sqlite.cjs",
+  "build/react.cjs",
   "build/index.d.ts",
   "build/sqlite.d.ts",
+  "build/react.d.ts",
 ];
 
 const missing = OUTPUTS.filter((file) => !existsSync(file));

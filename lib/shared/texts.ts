@@ -34,6 +34,8 @@ const COMMISSION_TEXTS = {
     disputeStatus: "İtiraz bu işlem için uygun durumda değil ({status}).",
     targetNotOpen:
       "Düzeltme yalnız açık ya da hesaplanmış bir döneme yazılır; {label} dönemi uygun değil.",
+    periodChanged:
+      "{label} hesaplandıktan sonra işler ya da prim kuralları değişti; primi yeniden hesaplayıp denetleyin.",
     payoutNotApproved: "Ek ödeme listesi yalnız onaylı dönemden hazırlanır.",
     payoutExported: "{name} satırı zaten {ref} dosyasına aktarıldı.",
   },
@@ -163,11 +165,23 @@ const COMMISSION_TEXTS = {
     carryIn: "{label} döneminden devreden kesinti",
     carryOut: "Karşılanmayan kesinti sonraki döneme devreder",
     deduction: "Geri dönüş: önceki işin primi",
+    refund: "İptal ya da iade: ödenen prim geri alındı",
     clawbackOutside: "Geri alma süresi geçtiği için prim geri alınmadı",
     held: "Vadesi geçmiş ya da şüpheli alacak: prim bekletiliyor",
     forfeitedOverdue: "Vadesi geçmiş ya da şüpheli alacak: prim düştü",
     forfeitedLeaver: "Ayrılan temsilcinin kalan hak edişi düştü",
     dispute: "Kabul edilen itiraz",
+  },
+  /** The words of `commissionPeriods` and its operations. */
+  periods: {
+    /** The undo step of a computed period. */
+    computed: "Prim dönemi hesaplandı",
+    /** A payment's group and sentence in the till or the bank. */
+    paymentCategory: "Personel",
+    payment: "Prim · {label} · {name}",
+    invalidMonth: "Ayı seçin.",
+    invalidMethod: "Ödeme şeklini seçin.",
+    invalidVersion: "Kayıt okunamadı; sayfayı yenileyin.",
   },
   /** The codes of `ComputeWarning`, as the wizard lists them. */
   warnings: {
@@ -179,6 +193,7 @@ const COMMISSION_TEXTS = {
     no_target: "Hedef yok; gerçekleşme %0 sayıldı",
     shares_over_whole:
       "Satışın paylarının toplamı %100'ü aşıyor; paylar oranlanarak dağıtıldı",
+    already_paid: "Primi onaylanan bir dönemde verildi; yeniden yazılmadı",
   },
 };
 

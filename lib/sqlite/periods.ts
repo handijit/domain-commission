@@ -360,6 +360,7 @@ const createPeriods = (
     const lists = [
       "facts",
       "returns",
+      "refunds",
       "sales",
       "targets",
       "participants",
@@ -376,7 +377,10 @@ const createPeriods = (
     if (
       rulePeriod
         ? (input.sales?.length ?? 0) > 0
-        : (input.facts?.length ?? 0) + (input.returns?.length ?? 0) > 0
+        : (input.facts?.length ?? 0) +
+            (input.returns?.length ?? 0) +
+            (input.refunds?.length ?? 0) >
+          0
     )
       wrong(
         rulePeriod
@@ -428,6 +432,15 @@ const createPeriods = (
       source(item.jobType, item.jobId, `${at} job`);
       source(item.returnType, item.returnId, `${at} return`);
     });
+    (input.refunds ?? []).forEach((item, index) => {
+      const at = `refunds[${String(index)}]`;
+      inside(item.date, `${at}.date`);
+      source(item.sourceType, item.sourceId, at);
+      source(item.refundType, item.refundId, `${at} refund`);
+      if (item.part === undefined) return;
+      whole(item.part.taken, `${at}.part.taken`, 1);
+      whole(item.part.of, `${at}.part.of`, item.part.taken);
+    });
     const collection =
       !rulePeriod &&
       plans.revisionOn(item.planId as string, item.startsOn)?.accrual ===
@@ -466,6 +479,20 @@ const createPeriods = (
       let revisionId: string | null = null;
       let result;
       if (item.planId === null) {
+        const isJobTaken = (
+          staffId: string,
+          jobType: string,
+          jobId: string
+        ): boolean =>
+          x.get(
+            `SELECT 1 FROM commission_line
+              WHERE deleted_at IS NULL AND kind = 'deduction' AND staff_id = ?
+                AND job_type = ? AND job_id = ? AND period_id <> ?`,
+            staffId,
+            jobType,
+            jobId,
+            item.id
+          ) !== undefined;
         result = calculateRuleLines({
           rules: rules.active(),
           facts: input.facts ?? [],
@@ -475,8 +502,8 @@ const createPeriods = (
             x
               .all<LineRow>(
                 `SELECT * FROM commission_line
-                  WHERE deleted_at IS NULL AND kind = 'base' AND job_type = ? AND job_id = ?
-                    AND period_id <> ?`,
+                  WHERE deleted_at IS NULL AND kind IN ('base', 'clawback')
+                    AND job_type = ? AND job_id = ? AND period_id <> ?`,
                 jobType,
                 jobId,
                 item.id
@@ -488,15 +515,28 @@ const createPeriods = (
                 amount: row.amount,
               })),
           deducted: (staffId, fact) =>
-            x.get(
-              `SELECT 1 FROM commission_line
-                WHERE deleted_at IS NULL AND kind = 'deduction' AND staff_id = ?
-                  AND job_type = ? AND job_id = ? AND period_id <> ?`,
-              staffId,
-              fact.jobType,
-              fact.jobId,
-              item.id
-            ) !== undefined,
+            isJobTaken(staffId, fact.jobType, fact.jobId),
+          refunds: {
+            facts: input.refunds ?? [],
+            // A plan's lines have no rule: another period kind pays a source its own way.
+            linesOf: (sourceType, sourceId) =>
+              x
+                .all<LineRow>(
+                  `SELECT * FROM commission_line
+                    WHERE deleted_at IS NULL AND rule_id IS NOT NULL AND period_id <> ?
+                      AND ((kind = 'base' AND source_type = ? AND source_id = ?)
+                        OR (kind = 'clawback' AND ref_type = ? AND ref_id = ?))
+                    ORDER BY created_at, id`,
+                  item.id,
+                  sourceType,
+                  sourceId,
+                  sourceType,
+                  sourceId
+                )
+                .map(toLine),
+            isJobTaken,
+            note: x.texts.notes.refund,
+          },
           notes: notes(),
         });
       } else {

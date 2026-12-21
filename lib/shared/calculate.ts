@@ -11,6 +11,7 @@ import type {
   PlanBasis,
   PlanRevision,
   PlanScope,
+  RefundFact,
   ReturnFact,
   Rule,
   SalesFact,
@@ -147,12 +148,37 @@ type RuleData = { id: string } & Pick<
   | "createdAt"
 >;
 
-/** An earlier base line of a job, for a return's deduction. */
+/** An earlier base line of a job (or a refund's clawback of it), for a return's deduction. */
 type JobEarning = {
   staffId: string;
   ruleId: string | null;
   baseAmount: number;
   amount: number;
+};
+
+/** A line a refund finds of its source: what it paid, or what an earlier refund took back. */
+type SourceLine = Pick<
+  LineDraft,
+  | "staffId"
+  | "kind"
+  | "ruleId"
+  | "sourceType"
+  | "sourceId"
+  | "jobType"
+  | "jobId"
+  | "baseAmount"
+  | "amount"
+  | "refType"
+  | "refId"
+>;
+
+type RefundInput = {
+  facts: readonly RefundFact[];
+  /** The source's base lines and the clawbacks that name it, in the other periods. */
+  linesOf: (sourceType: string, sourceId: string) => readonly SourceLine[];
+  /** Whether another period's return job already took the job's pay back from this person. */
+  isJobTaken: (staffId: string, jobType: string, jobId: string) => boolean;
+  note: string;
 };
 
 type RuleCalculationInput = {
@@ -162,10 +188,12 @@ type RuleCalculationInput = {
   returns: readonly ReturnFact[];
   /** A rule's return window by id, also of a rule no longer active (an earlier line's). */
   windowOf: (ruleId: string) => number | null;
-  /** The job's base lines in the other periods. */
+  /** The job's base lines, and the clawbacks of them, in the other periods. */
   priorJobLines: (jobType: string, jobId: string) => readonly JobEarning[];
   /** Whether another period already takes the return's earlier job back from this staff member. */
   deducted: (staffId: string, returnFact: ReturnFact) => boolean;
+  /** The period's refunds and what they find in the other periods. */
+  refunds?: RefundInput;
   notes: CalculationNotes;
 };
 
@@ -185,10 +213,10 @@ const inForce = (
  * The rule a fact is paid by: the rules in force on its day whose staff and scope match it, the
  * most specific first (a staff member's own, then the most scope keys), then the oldest.
  */
-const pickRule = (
-  rules: readonly RuleData[],
+const pickRule = <R extends RuleData>(
+  rules: readonly R[],
   fact: WorkFact
-): RuleData | undefined => {
+): R | undefined => {
   const matching = rules.filter(
     (rule) =>
       inForce(rule, fact.date) &&
@@ -230,6 +258,95 @@ type StageGroup = {
   fact: WorkFact;
   net: number;
   staff: Map<string, string[]>;
+};
+
+/**
+ * The lines that take back what refunded sources paid: a part of it, or all that is left. A
+ * source's staff are rounded together and nobody gives back more than they were paid.
+ */
+const refundLines = (
+  { facts, linesOf, isJobTaken, note }: RefundInput,
+  base: readonly LineDraft[]
+): LineDraft[] => {
+  const written: LineDraft[] = [];
+  for (const refund of facts) {
+    const { sourceType, sourceId, part } = refund;
+    const found: SourceLine[] = [
+      ...[...base, ...written].filter((line) =>
+        line.kind === "base"
+          ? line.sourceType === sourceType && line.sourceId === sourceId
+          : line.refType === sourceType && line.refId === sourceId
+      ),
+      ...linesOf(sourceType, sourceId),
+    ];
+    if (
+      found.some(
+        (line) =>
+          line.kind === "clawback" &&
+          line.sourceType === refund.refundType &&
+          line.sourceId === refund.refundId
+      )
+    )
+      continue;
+    const byStaff = new Map<
+      string,
+      { first: SourceLine; paid: number; left: number; on: number; net: number }
+    >();
+    for (const line of found) {
+      const sum = byStaff.get(line.staffId) ?? {
+        first: line,
+        paid: 0,
+        left: 0,
+        on: 0,
+        net: 0,
+      };
+      if (line.kind === "base") {
+        sum.paid += line.amount;
+        sum.on += line.baseAmount;
+      }
+      sum.left += line.amount;
+      sum.net += line.baseAmount;
+      byStaff.set(line.staffId, sum);
+    }
+    const owing = [...byStaff].filter(
+      ([staffId, { first, left }]) =>
+        left > 0 &&
+        (first.jobId === null ||
+          !isJobTaken(staffId, first.jobType as string, first.jobId))
+    );
+    const partOf = (value: number): Exact =>
+      part === undefined
+        ? exact(value)
+        : exact(BigInt(value) * BigInt(part.taken), part.of);
+    const back = settle(
+      owing.map(([, { paid, left }]) =>
+        partOf(part === undefined ? left : paid)
+      )
+    );
+    owing.forEach(([staffId, { first, left, on, net }], index) => {
+      const amount = Math.min(back[index] as number, left);
+      if (amount === 0) return;
+      written.push(
+        draft({
+          staffId,
+          kind: "clawback",
+          ruleId: first.ruleId,
+          sourceType: refund.refundType,
+          sourceId: refund.refundId,
+          jobType: first.jobType,
+          jobId: first.jobId,
+          date: refund.date,
+          baseAmount: 0 - rounded(partOf(part === undefined ? net : on)),
+          earnedAmount: -amount,
+          amount: -amount,
+          refType: sourceType,
+          refId: sourceId,
+          note,
+        })
+      );
+    });
+  }
+  return written;
 };
 
 /** The lines of a rule period. */
@@ -425,6 +542,8 @@ const calculateRuleLines = (input: RuleCalculationInput): CalculationResult => {
   }
 
   const lines = settleByStaff(pending);
+  if (input.refunds !== undefined)
+    lines.push(...refundLines(input.refunds, lines));
 
   // A return job takes back what the earlier job paid each of its staff, within the window of
   // the rule that paid it; written to the period of the return's confirmation. An earlier job's
@@ -435,7 +554,7 @@ const calculateRuleLines = (input: RuleCalculationInput): CalculationResult => {
     const earnings: JobEarning[] = [
       ...lines.filter(
         (line) =>
-          line.kind === "base" &&
+          (line.kind === "base" || line.kind === "clawback") &&
           line.jobType === item.jobType &&
           line.jobId === item.jobId
       ),
@@ -959,7 +1078,9 @@ export type {
   LineDraft,
   PlanCalculationInput,
   PriorSale,
+  RefundInput,
   RuleCalculationInput,
   RuleData,
   SampleTerms,
+  SourceLine,
 };

@@ -22,7 +22,7 @@ const DAY = (column: string, nullable = true): string =>
   `${column} TEXT${nullable ? "" : " NOT NULL"} CHECK (${column} IS NULL OR length(${column}) = 10)`;
 
 /**
- * The module's tables, one schema step (declared in `COMMISSION_TABLES`).
+ * The module's tables, schema step 1 (declared in `COMMISSION_TABLES` with the later steps).
  *
  * - Main tables carry the common columns: a UUIDv7 `id`, `version`, ISO 8601 `created_at` and
  *   `updated_at`, and `deleted_at`.
@@ -248,7 +248,18 @@ CREATE INDEX commission_extra_payment_period_idx ON commission_extra_payment (pe
   WHERE deleted_at IS NULL;
 `;
 
-const COMMISSION_SCHEMA_STEPS: readonly string[] = [COMMISSION_SCHEMA_SQL];
+/**
+ * Step 2: what a rule is paid on, a code of the engine's; the rules already there keep the
+ * engine's usual one.
+ */
+const COMMISSION_RULE_BASIS_SQL = `
+ALTER TABLE commission_rule ADD COLUMN basis TEXT NOT NULL DEFAULT '' CHECK (length(basis) <= 40);
+`;
+
+const COMMISSION_SCHEMA_STEPS: readonly string[] = [
+  COMMISSION_SCHEMA_SQL,
+  COMMISSION_RULE_BASIS_SQL,
+];
 
 /** The version this package's service expects. */
 const COMMISSION_SCHEMA_VERSION = COMMISSION_SCHEMA_STEPS.length;
@@ -296,6 +307,7 @@ const commissionSchemaVersion = (db: SqlConnection): number =>
 
 export {
   COMMISSION_MODULE,
+  COMMISSION_RULE_BASIS_SQL,
   COMMISSION_SCHEMA_SQL,
   COMMISSION_SCHEMA_STEPS,
   COMMISSION_SCHEMA_VERSION,

@@ -6,6 +6,33 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
+### Added
+
+- `/sqlite`: `commissionPeriods`, an engine's periods over the service: `month`, `compute`,
+  `approve`, `pay`, `statement`, `basis` and `ofStaff`. The approval posts to the staff account
+  (`account`) or the period is paid through `money`; a source an approved period paid is not paid
+  again (`already_paid`); what changed since the compute refuses the approval (`periodChanged`).
+- `/sqlite`: `commissionPeriodOps`, their channels; `commissionPeriodChannels` and
+  `commissionPeriodOperations` name them in the pure entry.
+- `/sqlite`: `commissionRuleRecord`, the pay rule as engine-kit's `RecordService`, with
+  `COMMISSION_RULE_FIELDS`.
+- `/react`: `CommissionProvider`, `CommissionPeriodWizard`, `CommissionPeriodsCard`,
+  `CommissionTab` and `COMMISSION_SCREEN_TEXTS`.
+- `ComputeInput.refunds` (`RefundFact`): a cancelled or refunded source takes back what it paid,
+  whole or in part, also from a final period; never twice with a return job.
+- A rule's `basis`: schema step 2 (`COMMISSION_RULE_BASIS_SQL`).
+- `statementDocumentData` takes `sourceOf`, which names a line's source in words.
+- `monthDays`, `periodLabel` and `isPeriodMonth`.
+
+### Changed
+
+- `pickRule` answers the rule type it was given.
+- Peers: `@handijitcom/engine-kit` ^2.1 is new; `@handijitcom/ui` ^4.16 and `react` ^19 are
+  optional, for `/react`; `@handijitcom/data` ^2.6.1, `@handijitcom/domain-employee` ^1.5 and
+  `@handijitcom/app-kit` ^7 are the lowest versions.
+
 ## [1.3.4] - 2026-12-19
 
 ### Changed
