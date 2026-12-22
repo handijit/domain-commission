@@ -299,6 +299,7 @@ const CommissionPeriodWizard = ({
               <FormGridItem span={6}>
                 {period === null || onPrint === undefined ? null : (
                   <Button
+                    type="button"
                     variant={UIVariant.SECONDARY}
                     onClick={() => {
                       onPrint(period.id);

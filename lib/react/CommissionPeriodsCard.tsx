@@ -177,6 +177,7 @@ const CommissionPeriodsCard = ({
                     render: (row: Period) =>
                       row.status === "approved" ? (
                         <Button
+                          type="button"
                           variant={UIVariant.SECONDARY}
                           size={UISize.SMALL}
                           onClick={() => {
