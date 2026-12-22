@@ -10,6 +10,8 @@ import { createPlans } from "./plans";
 import { createRules } from "./rules";
 import { createDisputes, createPayouts, createStatement } from "./settlement";
 import { createShares } from "./shares";
+import { createSubjectMover } from "./subject-move";
+import type { SubjectMover } from "./subject-move";
 
 /**
  * The commission business layer over the host's data context, where the database is (the data
@@ -37,13 +39,14 @@ const only = <Group extends keyof CommissionApi>(
 const createCommissionService = (
   data: DataContext,
   options: CommissionServiceOptions
-): CommissionService => {
+): CommissionService & SubjectMover => {
   const context = createContext(data, options);
   const rules = createRules(context);
   const plans = createPlans(context);
   const shares = createShares(context);
   const periods = createPeriods(context, rules, plans, shares);
   return {
+    ...createSubjectMover(context),
     rules: only("rules", rules),
     plans: only("plans", plans),
     shares: only("shares", shares),

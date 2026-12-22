@@ -32,6 +32,7 @@ plugs in as it is: its **monthly periods** with their channels, the **rule recor
 - [Screens](#screens)
 - [Tables](#tables)
 - [Errors](#errors)
+- [Merged cards](#merged-cards)
 - [Migrating from @handijit/domain-commission](#migrating-from-handijitdomain-commission)
 - [License](#license)
 
@@ -355,6 +356,27 @@ ORTAK §10 code and the refusal in `details.reason` (`COMMISSION_REFUSAL_CODES` 
 | `WRONG_STATUS`  | `periodNotComputed`, `periodStatus`, `periodNoSteps`, `approvalStep`, `disputeStatus`, `targetNotOpen`, `payoutNotApproved` |
 | `BLOCKED`       | `noRevision`, `periodHasDisputes`, `lineHasDispute`, `lineNotManual`                                                        |
 | `PERIOD_LOCKED` | `periodLocked`: an approved or paid period never changes; a correction is a difference line in a later period               |
+
+## Merged cards
+
+When two cards become one, `moveSubject(type, fromId, toId, reason?)` moves the customer's shares,
+and the sources and jobs of commissions. Call it from domain-party's hooks, inside the merge's
+transaction; a merge refused later takes everything back.
+
+```ts
+const party = createPartyStore(data, {
+  onContactMerge: (from, to) => {
+    service.moveSubject("party.contact", from, to);
+  },
+  onAccountMerge: (from, to) => {
+    service.moveSubject("party.account", from, to);
+  },
+});
+```
+
+It answers `{ moved, merged }`; each moved row is journaled and keeps its version. A share naming
+the same staff member in overlapping days, or taking the shares over the whole, stays as the kept
+card had it; the other is soft-deleted (`merged` counts them).
 
 ## Migrating from @handijit/domain-commission
 

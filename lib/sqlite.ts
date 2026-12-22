@@ -30,4 +30,5 @@ export type {
   RuleRecordRow,
   RuleRecordVersion,
 } from "./sqlite/rule-record";
+export type { SubjectMove, SubjectMover } from "./sqlite/subject-move";
 export { COMMISSION_TABLES } from "./sqlite/tables";

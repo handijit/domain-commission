@@ -6,6 +6,15 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-22
+
+### Added
+
+- `moveSubject(type, fromId, toId, reason?)`: when two cards become one, moves the customer's
+  shares, and the sources and jobs of commissions inside the merge's transaction (`SubjectMover`,
+  `SubjectMove`). A share naming the same staff member in overlapping days, or taking the shares
+  over the whole, stays as the kept card had it; the other is soft-deleted (`merged` counts them).
+
 ## [1.4.0] - 2026-12-22
 
 ### Added
