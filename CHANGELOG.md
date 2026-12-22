@@ -6,6 +6,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-22
+
+### Fixed
+
+- `CommissionPeriodWizard` calls `onClose` only while it is on screen: whoever opened another page before the
+  approval was written was pulled back. A refusal that comes after they left is said in a notice.
+
 ## [1.5.2] - 2026-12-22
 
 ### Changed

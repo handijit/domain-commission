@@ -1,6 +1,8 @@
+import { toast } from "@handijitcom/ui";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
+import { CommissionError } from "../../lib/index";
 import {
   COMMISSION_SCREEN_TEXTS,
   CommissionPeriodWizard,
@@ -45,7 +47,7 @@ const open = (
   month?: string
 ) => {
   const onClose = vi.fn();
-  mount(
+  const { unmount } = mount(
     engine,
     <CommissionPeriodWizard
       onClose={onClose}
@@ -53,7 +55,7 @@ const open = (
     />,
     options
   );
-  return onClose;
+  return Object.assign(onClose, { leavePage: unmount });
 };
 
 const toPeople = async (): Promise<void> => {
@@ -233,3 +235,46 @@ test("a paid month is final too", async () => {
   click(NEXT);
   await screen.findByText(T.lockedPays);
 });
+
+test.each([
+  ["approved", undefined],
+  ["refused", new CommissionError("Ay az önce onaylandı.", "CONFLICT")],
+])(
+  "whoever leaves while the month is being %s stays where they went",
+  async (_, refusal) => {
+    const success = vi.spyOn(toast, "success");
+    const failure = vi.spyOn(toast, "error");
+    const engine = build();
+    let settle = (): void => undefined;
+    const onClose = open(engine, {
+      call: async <T,>(channel: string, input?: unknown): Promise<T> => {
+        if (channel === "commission.period.approve")
+          await new Promise<void>((resolve, reject) => {
+            settle = () => {
+              if (refusal === undefined) resolve();
+              else reject(refusal);
+            };
+          });
+        return engine.call<T>(channel, input);
+      },
+    });
+    await toPeople();
+    click(NEXT);
+    await screen.findByText(T.approveAccount);
+    const idle = settle;
+    click(T.approve);
+    await waitFor(() => {
+      expect(settle).not.toBe(idle);
+    });
+    onClose.leavePage();
+    settle();
+    const said = refusal === undefined ? success : failure;
+    await waitFor(() => {
+      expect(said).toHaveBeenCalledTimes(1);
+    });
+    expect(said.mock.calls[0]?.[0]).toContain(
+      refusal?.message ?? "Kasım 2026 primi onaylandı"
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  }
+);

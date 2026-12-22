@@ -20,7 +20,7 @@ import {
   TotalsList,
   UIVariant,
 } from "@handijitcom/ui";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { useCommissionScreens } from "./CommissionProvider";
@@ -31,7 +31,10 @@ import { isFinal } from "./states";
 type CommissionPeriodWizardProps = {
   /** The month to start with (`YYYY-MM`); default the last one that ended. */
   readonly month?: string;
-  /** Leaves the wizard: given up, approved, or an approved month looked at. */
+  /**
+   * Leaves the wizard: given up, approved, or an approved month looked at. Not called for an
+   * approval that ends after the user left the page.
+   */
   readonly onClose: () => void;
 };
 
@@ -122,6 +125,14 @@ const CommissionPeriodWizard = ({
   const [step, setStep] = useState(0);
   const [result, setResult] = useState<CommissionMonth | null>(null);
   const [warnings, setWarnings] = useState<readonly ComputeWarning[]>([]);
+  // Whoever left while the approval was being written stays where they went.
+  const isOnScreen = useRef(false);
+  useEffect(() => {
+    isOnScreen.current = true;
+    return () => {
+      isOnScreen.current = false;
+    };
+  }, []);
   // Until it is computed the month has nobody in it.
   const shown: CommissionMonth = result ?? {
     month,
@@ -168,15 +179,16 @@ const CommissionPeriodWizard = ({
           version: period.version,
         });
       } catch (error) {
-        throw new Error(messageOf(error, texts.common.failed), {
-          cause: error,
-        });
+        const refusal = messageOf(error, texts.common.failed);
+        // The wizard that would say it is gone with its page.
+        if (!isOnScreen.current) toast.error(refusal);
+        throw new Error(refusal, { cause: error });
       }
       toast.success(
         say(pays ? t.approvedPays : t.approvedAccount, { month: shown.label })
       );
     }
-    onClose();
+    if (isOnScreen.current) onClose();
   };
 
   return (
