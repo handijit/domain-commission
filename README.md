@@ -40,7 +40,7 @@ plugs in as it is: its **monthly periods** with their channels, the **rule recor
 
 - Node.js 24 or later (`node:sqlite`), or Electron's utility process.
 - Peers: `@handijitcom/data` ^2.6.1, `@handijitcom/decimal` ^1, `@handijitcom/date` ^1,
-  `@handijitcom/tr` ^1.1, `@handijitcom/app-kit` ^7, `@handijitcom/engine-kit` ^2.1,
+  `@handijitcom/tr` ^1.1, `@handijitcom/app-kit` ^7 or ^8, `@handijitcom/engine-kit` ^2.1,
   `@handijitcom/domain-employee` ^1.5 and `@handijitcom/domain-party` ^1.1; for `/react`,
   `@handijitcom/ui` ^4.16 and `react` ^19 (optional); for the döküm, `@handijitcom/doc-template` ^1 and
   `@handijitcom/document-theme` ^1.2 (optional, types only). A staff member is `domain-employee`'s `employee_staff` and a
