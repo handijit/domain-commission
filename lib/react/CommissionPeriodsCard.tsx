@@ -160,6 +160,7 @@ const CommissionPeriodsCard = ({
               key: "total",
               label: texts.common.amount,
               isMoney: true,
+              readOnly: "computed",
               isAlwaysVisible: true,
               render: (row) => formatMoney(row.totalAmount),
             },

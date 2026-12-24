@@ -6,6 +6,18 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.4] - 2026-12-24
+
+### Changed
+
+- The tables' number and money columns say why they are not edited (`readOnly`, ui 4.24 `DataTable`), so an engine's
+  screens pass `undeclaredCells`. Requires `@handijitcom/ui` 4.24.
+
+### Fixed
+
+- `CommissionPeriodWizard`: a refusal after its page was left was said twice, by the package and by app-kit's `Wizard`.
+  The wizard alone says it; `@handijitcom/app-kit` 8.8 or newer is needed.
+
 ## [1.5.3] - 2026-12-22
 
 ### Fixed

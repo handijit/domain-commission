@@ -179,10 +179,10 @@ const CommissionPeriodWizard = ({
           version: period.version,
         });
       } catch (error) {
-        const refusal = messageOf(error, texts.common.failed);
-        // The wizard that would say it is gone with its page.
-        if (!isOnScreen.current) toast.error(refusal);
-        throw new Error(refusal, { cause: error });
+        // The wizard says it, in a notice when it is gone with its page.
+        throw new Error(messageOf(error, texts.common.failed), {
+          cause: error,
+        });
       }
       toast.success(
         say(pays ? t.approvedPays : t.approvedAccount, { month: shown.label })
@@ -261,18 +261,21 @@ const CommissionPeriodWizard = ({
                     key: "base",
                     label: words.base,
                     isMoney: true,
+                    readOnly: "computed",
                     render: (row) => formatMoney(row.baseAmount),
                   },
                   {
                     key: "deduction",
                     label: t.deduction,
                     isMoney: true,
+                    readOnly: "computed",
                     render: (row) => formatMoney(row.deductionAmount),
                   },
                   {
                     key: "payable",
                     label: texts.common.amount,
                     isMoney: true,
+                    readOnly: "computed",
                     isAlwaysVisible: true,
                     render: (row) => formatMoney(row.payableAmount),
                   },
