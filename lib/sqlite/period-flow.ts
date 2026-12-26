@@ -101,17 +101,42 @@ const commissionPeriods = (
     );
   const texts = mergeTexts(COMMISSION_TEXTS, overrides);
 
-  /** What approved periods paid for a source, less what refunds took back. */
-  const paid = context.db.prepare(
-    `SELECT coalesce(sum(l.amount), 0) AS total FROM commission_line l
-       JOIN commission_period p ON p.id = l.period_id
-      WHERE l.deleted_at IS NULL AND p.deleted_at IS NULL AND l.rule_id IS NOT NULL
-        AND p.status IN ('approved', 'paid')
-        AND ((l.kind = 'base' AND l.source_type = ? AND l.source_id = ?)
-          OR (l.kind = 'clawback' AND l.ref_type = ? AND l.ref_id = ?))`
-  );
-  const isPaid = (type: string, id: string): boolean =>
-    (paid.get(type, id, type, id) as { total: number }).total > 0;
+  /**
+   * What approved periods paid for each source of a list and what refunds took back of it. The
+   * list is one question, each source found by its index: a month has thousands of them.
+   */
+  const paidBy = (kind: "base" | "clawback", column: "source" | "ref") =>
+    context.db.prepare(
+      `SELECT l.${column}_id AS id, sum(l.amount) AS total
+         FROM json_each(?2) asked
+         CROSS JOIN commission_line l ON l.${column}_type = ?1 AND l.${column}_id = asked.value
+         CROSS JOIN commission_period p ON p.id = l.period_id
+        WHERE l.deleted_at IS NULL AND l.${column}_id IS NOT NULL AND l.kind = '${kind}'
+          AND l.rule_id IS NOT NULL AND p.deleted_at IS NULL AND p.status IN ('approved', 'paid')
+        GROUP BY l.${column}_id`
+    );
+  const paidParts = [paidBy("base", "source"), paidBy("clawback", "ref")];
+  type Source = readonly [type: string, id: string];
+  const keyOf = ([type, id]: Source): string => `${type}|${id}`;
+  /** Those of the sources that approved periods paid something for, by `keyOf`. */
+  const paidOf = (sources: readonly Source[]): ReadonlySet<string> => {
+    const byType = new Map<string, Set<string>>();
+    for (const [type, id] of sources)
+      byType.set(type, (byType.get(type) ?? new Set()).add(id));
+    const totals = new Map<string, number>();
+    for (const [type, ids] of byType)
+      for (const part of paidParts)
+        for (const { id, total } of part.all(
+          type,
+          JSON.stringify([...ids])
+        ) as { id: string; total: number }[]) {
+          const key = keyOf([type, id]);
+          totals.set(key, (totals.get(key) ?? 0) + total);
+        }
+    return new Set(
+      [...totals].filter(([, total]) => total > 0).map(([key]) => key)
+    );
+  };
 
   const required = (id: string): Period => {
     const period = service.periods.get(id);
@@ -123,9 +148,7 @@ const commissionPeriods = (
   const list = (): Period[] => service.periods.list({ planId: null });
 
   const ofDays = ({ startsOn, endsOn }: PeriodDays): Period | null =>
-    list().find(
-      (each) => each.startsOn === startsOn && each.endsOn === endsOn
-    ) ?? null;
+    service.periods.list({ planId: null, startsOn, endsOn })[0] ?? null;
 
   /** What the days are computed from, and what of it an approved period already paid. */
   const work = (
@@ -137,27 +160,30 @@ const commissionPeriods = (
       { startsOn: days.startsOn, endsOn: days.endsOn },
       { active, ruleOf }
     );
+    const sources = facts.map((fact): Source => {
+      const isJob = ruleOf(fact)?.method === "per_job";
+      return [
+        (isJob ? fact.jobType : null) ?? fact.sourceType,
+        (isJob ? fact.jobId : null) ?? fact.sourceId,
+      ];
+    });
+    const paid = paidOf(sources);
     const paidBefore: ComputeWarning[] = [];
-    const due = facts.filter((fact) => {
+    const due = facts.filter((fact, index) => {
       // A return job pays nothing, and a negative fact takes back.
       if (
         fact.returnJob === true ||
-        (fact.amount ?? 0) - (fact.discount ?? 0) < 0
+        (fact.amount ?? 0) - (fact.discount ?? 0) < 0 ||
+        !paid.has(keyOf(sources[index] as Source))
       )
         return true;
-      const isJob = ruleOf(fact)?.method === "per_job";
-      const isDue = !isPaid(
-        (isJob ? fact.jobType : null) ?? fact.sourceType,
-        (isJob ? fact.jobId : null) ?? fact.sourceId
-      );
-      if (!isDue)
-        paidBefore.push({
-          code: "already_paid",
-          sourceType: fact.sourceType,
-          sourceId: fact.sourceId,
-          staffId: fact.staffId,
-        });
-      return isDue;
+      paidBefore.push({
+        code: "already_paid",
+        sourceType: fact.sourceType,
+        sourceId: fact.sourceId,
+        staffId: fact.staffId,
+      });
+      return false;
     });
     return {
       input: {
@@ -272,23 +298,33 @@ const commissionPeriods = (
 
   const basisOf = (entries: Statement["entries"]): CommissionBasis[] =>
     entries.map((entry): CommissionBasis => {
-      const sources = new Map<string, CommissionBasisSource>();
+      const jobs = new Map<string, { last: Line; base: number; pay: number }>();
       for (const line of entry.lines) {
-        const named = sourceOf(line);
+        // A job's lines are one source; a line of no job is known by the record it opens.
         const key =
           line.jobId === null
-            ? (named?.recordId ?? line.id)
+            ? (sourceOf(line)?.recordId ?? line.id)
             : `${line.jobType as string}|${line.jobId}`;
-        const known = sources.get(key);
-        sources.set(key, {
-          reference: named?.reference ?? line.note,
-          recordId: named?.recordId ?? null,
-          baseAmount:
-            (known?.baseAmount ?? 0) +
-            (line.kind === "base" ? line.baseAmount : 0),
-          amount: (known?.amount ?? 0) + line.amount,
+        const known = jobs.get(key);
+        jobs.set(key, {
+          last: line,
+          base:
+            (known?.base ?? 0) + (line.kind === "base" ? line.baseAmount : 0),
+          pay: (known?.pay ?? 0) + line.amount,
         });
       }
+      // Named once a source: the engine reads its files for each name.
+      const sources = [...jobs.values()].map(
+        ({ last, base, pay }): CommissionBasisSource => {
+          const named = sourceOf(last);
+          return {
+            reference: named?.reference ?? last.note,
+            recordId: named?.recordId ?? null,
+            baseAmount: base,
+            amount: pay,
+          };
+        }
+      );
       return {
         staffId: entry.staffId,
         name: entry.name,
@@ -297,7 +333,7 @@ const commissionPeriods = (
         commissionAmount: entry.commissionAmount,
         deductionAmount: entry.deductionAmount + entry.clawbackAmount,
         payableAmount: entry.payableAmount,
-        sources: [...sources.values()],
+        sources,
       };
     });
 

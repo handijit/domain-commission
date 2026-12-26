@@ -6,6 +6,19 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-26
+
+### Changed
+
+- Schema step 3 (`COMMISSION_LINE_INDEX_SQL`): an index of `commission_line` for what is carried on.
+- `periods.list` takes `startsOn` and `endsOn`.
+
+### Fixed
+
+- A month's preview, compute and approval read every line of every approved month once for each of its facts and each
+  of its refunds. What was paid is asked in one question, every question finds its lines by an index, and a job's source
+  and a person's card are read once. The amounts are the same.
+
 ## [1.6.0] - 2026-12-26
 
 ### Added

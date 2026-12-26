@@ -78,7 +78,7 @@ const { COMMISSION_SCHEMA_VERSION, COMMISSION_MODULE } = require("@handijitcom/d
 
 if (validateRuleInput({ name: "", method: "percent", ratePpm: 1 }, COMMISSION_TEXTS).fields.name !== COMMISSION_TEXTS.fields.required)
   throw new Error("CJS: the pure entry is broken");
-if (COMMISSION_SCHEMA_VERSION !== 2 || COMMISSION_MODULE.after.join() !== "party,employee")
+if (COMMISSION_SCHEMA_VERSION !== 3 || COMMISSION_MODULE.after.join() !== "party,employee")
   throw new Error("CJS: the sqlite entry is broken");
 const html = renderToStaticMarkup(createElement(AppKitProvider, null,
   createElement(CommissionProvider, { call: () => Promise.reject(new Error("no bridge")) }, createElement(CommissionPeriodsCard))));

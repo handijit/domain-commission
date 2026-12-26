@@ -163,6 +163,15 @@ type Span = {
   readonly endsOn: string;
 };
 
+/** A reading asked once for each id: a month names the same few people thousands of times. */
+const once = <T>(read: (id: string) => T): ((id: string) => T) => {
+  const known = new Map<string, T>();
+  return (id) => {
+    if (!known.has(id)) known.set(id, read(id));
+    return known.get(id) as T;
+  };
+};
+
 /** Text by its code units, as SQLite's `ORDER BY` has it. */
 const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -353,7 +362,9 @@ const createPeriods = (
       .filter(
         (row) =>
           (query.planId === undefined || row.plan_id === query.planId) &&
-          (query.status === undefined || row.status === query.status)
+          (query.status === undefined || row.status === query.status) &&
+          (query.startsOn === undefined || row.starts_on === query.startsOn) &&
+          (query.endsOn === undefined || row.ends_on === query.endsOn)
       )
       .map(toPeriod);
 
@@ -432,11 +443,12 @@ const createPeriods = (
         wrong(`${what} needs a type and an id`);
     };
     const MIN = Number.MIN_SAFE_INTEGER;
+    const staff = once((id) => x.staff(id));
     (input.facts ?? []).forEach((fact, index) => {
       const at = `facts[${String(index)}]`;
       inside(fact.date, `${at}.date`);
       source(fact.sourceType, fact.sourceId, at);
-      x.staff(fact.staffId);
+      staff(fact.staffId);
       whole(fact.amount, `${at}.amount`, MIN);
       whole(fact.discount, `${at}.discount`, MIN);
       whole(fact.minutes, `${at}.minutes`, 0);
@@ -477,11 +489,11 @@ const createPeriods = (
       whole(sale.grossProfit, `${at}.grossProfit`, MIN);
       whole(sale.quantity, `${at}.quantity`, MIN);
       whole(sale.collected, `${at}.collected`, MIN);
-      if (typeof sale.staffId === "string") x.staff(sale.staffId);
+      if (typeof sale.staffId === "string") staff(sale.staffId);
     });
     for (const participant of input.participants ?? []) {
-      x.staff(participant.staffId);
-      for (const member of participant.memberIds ?? []) x.staff(member);
+      staff(participant.staffId);
+      for (const member of participant.memberIds ?? []) staff(member);
     }
   };
 
@@ -544,14 +556,17 @@ const createPeriods = (
           linesOf: (sourceType, sourceId) =>
             x
               .all<LineRow>(
-                `SELECT * FROM commission_line
-                    WHERE deleted_at IS NULL AND rule_id IS NOT NULL AND period_id <> ?
-                      AND ((kind = 'base' AND source_type = ? AND source_id = ?)
-                        OR (kind = 'clawback' AND ref_type = ? AND ref_id = ?))
-                    ORDER BY created_at, id`,
+                // Two halves, each by its own index: over both an OR reads every line there is.
+                `SELECT * FROM (
+                    SELECT * FROM commission_line
+                     WHERE kind = 'base' AND source_type = ?2 AND source_id = ?3 AND source_id IS NOT NULL
+                       AND deleted_at IS NULL AND rule_id IS NOT NULL AND period_id <> ?1
+                    UNION ALL
+                    SELECT * FROM commission_line
+                     WHERE kind = 'clawback' AND ref_type = ?2 AND ref_id = ?3 AND ref_id IS NOT NULL
+                       AND deleted_at IS NULL AND rule_id IS NOT NULL AND period_id <> ?1)
+                  ORDER BY created_at, id`,
                 item.id,
-                sourceType,
-                sourceId,
                 sourceType,
                 sourceId
               )
@@ -602,19 +617,20 @@ const createPeriods = (
             forfeited: rows.some((row) => row.state === "forfeited"),
           };
         },
-        leftOn: (staffId) => x.staff(staffId, { deleted: true }).leftOn,
+        leftOn: once((id) => x.staff(id, { deleted: true }).leftOn),
         notes: notes(),
       });
     }
     // Deductions an earlier period of the same kind could not cover come in first.
     const carried = x.all<LineRow & { label: string }>(
-      `SELECT l.*, p.label FROM commission_line l
-           JOIN commission_period p ON p.id = l.period_id
+      `SELECT l.*, p.label FROM commission_period p
+         CROSS JOIN commission_line l ON l.period_id = p.id
           WHERE l.deleted_at IS NULL AND l.kind = 'carry_out' AND p.deleted_at IS NULL
             AND p.status IN ('approved', 'paid') AND p.ends_on < ? AND p.plan_id IS ?
             AND NOT EXISTS (
               SELECT 1 FROM commission_line c
-               WHERE c.deleted_at IS NULL AND c.kind = 'carry_in' AND c.ref_id = l.id
+               WHERE c.deleted_at IS NULL AND c.kind = 'carry_in'
+                 AND c.ref_type = '${COMMISSION_RECORD_TYPES.line}' AND c.ref_id = l.id
                  AND c.period_id <> ?)
           ORDER BY p.ends_on, l.created_at, l.id`,
       item.startsOn,

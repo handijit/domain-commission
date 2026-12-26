@@ -79,6 +79,7 @@ describe("entries", () => {
 
   test("the sqlite entry", () => {
     expect(Object.keys(sqlite).sort()).toEqual([
+      "COMMISSION_LINE_INDEX_SQL",
       "COMMISSION_MODULE",
       "COMMISSION_RULE_BASIS_SQL",
       "COMMISSION_SCHEMA_SQL",

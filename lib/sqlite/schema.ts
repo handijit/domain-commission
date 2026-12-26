@@ -256,9 +256,16 @@ const COMMISSION_RULE_BASIS_SQL = `
 ALTER TABLE commission_rule ADD COLUMN basis TEXT NOT NULL DEFAULT '' CHECK (length(basis) <= 40);
 `;
 
+/** Step 3: what is carried on is found without reading every line of every month. */
+const COMMISSION_LINE_INDEX_SQL = `
+CREATE INDEX commission_line_carry_idx ON commission_line (period_id)
+  WHERE deleted_at IS NULL AND kind = 'carry_out';
+`;
+
 const COMMISSION_SCHEMA_STEPS: readonly string[] = [
   COMMISSION_SCHEMA_SQL,
   COMMISSION_RULE_BASIS_SQL,
+  COMMISSION_LINE_INDEX_SQL,
 ];
 
 /** The version this package's service expects. */
@@ -306,6 +313,7 @@ const commissionSchemaVersion = (db: SqlConnection): number =>
   moduleSchemaVersion(db, "commission");
 
 export {
+  COMMISSION_LINE_INDEX_SQL,
   COMMISSION_MODULE,
   COMMISSION_RULE_BASIS_SQL,
   COMMISSION_SCHEMA_SQL,

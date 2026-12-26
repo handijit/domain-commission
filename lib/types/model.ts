@@ -292,7 +292,13 @@ type PeriodInput = {
   approvalSteps?: readonly string[];
 };
 
-type PeriodQuery = { planId?: string | null; status?: PeriodStatus };
+type PeriodQuery = {
+  planId?: string | null;
+  status?: PeriodStatus;
+  /** The period's own first and last day. */
+  startsOn?: string;
+  endsOn?: string;
+};
 
 /**
  * A fact an engine hands a rule period: a labour line of an invoice, a lesson held, a

@@ -328,8 +328,8 @@ Every sentence is in `COMMISSION_SCREEN_TEXTS` and changes with the provider's `
 
 ## Tables
 
-Two schema steps (`COMMISSION_SCHEMA_SQL`, then `COMMISSION_RULE_BASIS_SQL`, which adds a rule's
-`basis`); `COMMISSION_MODULE` gives the module to `engine-kit`'s
+Three schema steps (`COMMISSION_SCHEMA_SQL`, then `COMMISSION_RULE_BASIS_SQL`, which adds a rule's
+`basis`, and `COMMISSION_LINE_INDEX_SQL`, an index of the lines); `COMMISSION_MODULE` gives the module to `engine-kit`'s
 migration chain, after `party` and `employee`.
 
 | Table                      | Class | What                                                                                            |

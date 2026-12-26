@@ -1,4 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { DatabaseSync } from "node:sqlite";
+
+import { describe, expect, test, vi } from "vitest";
 
 import type {
   CommissionMonth,
@@ -6,7 +8,8 @@ import type {
   ComputeResult,
   Period,
 } from "../../lib/index";
-import { MISSING } from "../support/commission";
+import { basisOf, wasPaid } from "../reference/period-reading";
+import { MISSING, setup } from "../support/commission";
 import { openEngine } from "../support/engine";
 import type { Engine, EngineOptions } from "../support/engine";
 import { refusal } from "../support/refusal";
@@ -148,77 +151,183 @@ const dice = (seed: number) => {
   };
 };
 
-test("in 40 random files every month's preview is what its compute stores and its approval pays", () => {
-  const months = ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"];
-  for (let seed = 1; seed <= 40; seed += 1) {
-    const roll = dice(seed * 7_919);
-    const engine = build();
-    engine.sales.length = 0;
-    const { service, sales, refunds, returns, periods } = engine;
-    service.rules.save({
-      name: "Boya",
-      method: "per_job",
-      amount: 333,
-      scope: { kind: ["boya"] },
-    });
-    const people = [engine.ali.id, engine.veli.id, engine.hire("Çiğdem").id];
-    for (const [index, month] of months.entries()) {
-      const day = (): string =>
-        `${month}-${String(roll(28) + 1).padStart(2, "0")}`;
-      for (let count = roll(12); count > 0; count -= 1) {
-        const id = `${month}-${String(count)}`;
-        const isJob = roll(2) === 0;
-        sales.push({
-          id,
-          staffId: people[roll(3)] as string,
-          date: day(),
-          amount: roll(100_000) - 5_000,
-          ...(isJob ? { job: `IE-${month}-${String(roll(4))}` } : {}),
-          attributes: isJob && roll(2) === 0 ? { kind: "boya" } : {},
-        });
-      }
-      const earlier = sales.filter(({ date }) => date < `${month}-01`);
-      for (let count = roll(4); count > 0 && earlier.length > 0; count -= 1) {
-        const sale = earlier[roll(earlier.length)] as (typeof sales)[number];
-        if (sale.job !== undefined && roll(2) === 0)
-          returns.push({
-            jobType: "sale.order",
-            jobId: sale.job,
-            returnType: "sale.order",
-            returnId: `R-${month}-${String(count)}`,
-            previousDeliveredOn: sale.date,
-            returnOpenedOn: `${month}-01`,
-            date: day(),
-          });
-        else
-          refunds.push({
-            sourceType: "sale.line",
-            sourceId: sale.id,
-            refundType: "sale.refund",
-            refundId: `F-${month}-${String(count)}`,
-            date: day(),
-            ...(roll(2) === 0 ? { part: { taken: 1, of: 3 } } : {}),
-          });
-      }
-      // The support's compute compares the preview with what it stores.
-      if (roll(2) === 0) {
-        const { period } = engine.compute(month);
-        if (roll(2) === 0)
-          service.lines.addAdjustment({
-            periodId: period.id,
+// Forty files with everything a month can hold, on a computer that does other work too.
+test(
+  "in 40 random files every month's preview is what its compute stores and its approval pays, read as version 1.6.0 read it",
+  {
+    timeout: 60_000,
+  },
+  () => {
+    let paidBefore = 0;
+    const months = ["2026-08", "2026-09", "2026-10", "2026-11", "2026-12"];
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const roll = dice(seed * 7_919);
+      const engine = build();
+      engine.sales.length = 0;
+      const { service, sales, refunds, returns, periods } = engine;
+      service.rules.save({
+        name: "Boya",
+        method: "per_job",
+        amount: 333,
+        scope: { kind: ["boya"] },
+      });
+      const people = [engine.ali.id, engine.veli.id, engine.hire("Çiğdem").id];
+      for (const [index, month] of months.entries()) {
+        const day = (): string =>
+          `${month}-${String(roll(28) + 1).padStart(2, "0")}`;
+        for (let count = roll(12); count > 0; count -= 1) {
+          const id = `${month}-${String(count)}`;
+          const isJob = roll(2) === 0;
+          sales.push({
+            id,
             staffId: people[roll(3)] as string,
-            amount: roll(20_000) - 10_001,
-            reason: "Fark",
+            date: day(),
+            amount: roll(100_000) - 5_000,
+            ...(isJob ? { job: `IE-${month}-${String(roll(4))}` } : {}),
+            attributes: isJob && roll(2) === 0 ? { kind: "boya" } : {},
           });
-        engine.compute(month);
+        }
+        // A sale of an approved month moved into this one: it was paid already, or taken back.
+        for (const sale of sales)
+          if (sale.date < `${month}-01` && roll(6) === 0) sale.date = day();
+        const earlier = sales.filter(({ date }) => date < `${month}-01`);
+        for (let count = roll(4); count > 0 && earlier.length > 0; count -= 1) {
+          const sale = earlier[roll(earlier.length)] as (typeof sales)[number];
+          if (sale.job !== undefined && roll(2) === 0)
+            returns.push({
+              jobType: "sale.order",
+              jobId: sale.job,
+              returnType: "sale.order",
+              returnId: `R-${month}-${String(count)}`,
+              previousDeliveredOn: sale.date,
+              returnOpenedOn: `${month}-01`,
+              date: day(),
+            });
+          else
+            refunds.push({
+              sourceType: "sale.line",
+              sourceId: sale.id,
+              refundType: "sale.refund",
+              refundId: `F-${month}-${String(count)}`,
+              date: day(),
+              ...(roll(2) === 0 ? { part: { taken: 1, of: 3 } } : {}),
+            });
+        }
+        // The support's compute compares the preview with what it stores.
+        if (roll(2) === 0) {
+          const { period } = engine.compute(month);
+          if (roll(2) === 0)
+            service.lines.addAdjustment({
+              periodId: period.id,
+              staffId: people[roll(3)] as string,
+              amount: roll(20_000) - 10_001,
+              reason: "Fark",
+            });
+          engine.compute(month);
+        }
+        const shown = periods.preview(month);
+        const isJobRule = (kind?: string): boolean => kind === "boya";
+        const left = sales
+          .filter(
+            (sale) =>
+              sale.date.startsWith(month) &&
+              sale.amount >= 0 &&
+              (isJobRule(sale.attributes?.["kind"]) && sale.job !== undefined
+                ? wasPaid(engine.db, "sale.order", sale.job)
+                : wasPaid(engine.db, "sale.line", sale.id))
+          )
+          .map(({ id }) => id);
+        expect(
+          shown.warnings
+            .filter(({ code }) => code === "already_paid")
+            .map(({ sourceId }) => sourceId)
+        ).toEqual(left);
+        paidBefore += left.length;
+        const approved = periods.approveShown(asShown(shown));
+        expect(approved.totalAmount).toBe(shown.totalAmount);
+        expect(periods.month(month).entries).toEqual(shown.entries);
+        expect(shown.entries).toEqual(
+          basisOf(periods.statement(approved.id), periods.sourceOf)
+        );
+        expect(periods.list()).toHaveLength(index + 1);
       }
-      const shown = periods.preview(month);
-      const approved = periods.approveShown(asShown(shown));
-      expect(approved.totalAmount).toBe(shown.totalAmount);
-      expect(periods.month(month).entries).toEqual(shown.entries);
-      expect(periods.list()).toHaveLength(index + 1);
     }
+    expect(paidBefore).toBeGreaterThan(20);
   }
+);
+
+test("no question of a month reads every line there is", () => {
+  const prepare = vi.spyOn(DatabaseSync.prototype, "prepare");
+  const engine = build();
+  engine.returns.push({
+    jobType: "sale.order",
+    jobId: "IE1",
+    returnType: "sale.order",
+    returnId: "IE9",
+    previousDeliveredOn: "2026-10-03",
+    returnOpenedOn: "2026-11-02",
+    date: "2026-11-05",
+  });
+  engine.refunds.push({
+    sourceType: "sale.line",
+    sourceId: "s1",
+    refundType: "sale.refund",
+    refundId: "r1",
+    date: "2026-11-05",
+  });
+  engine.value(
+    "commission.period.approve",
+    asShown(engine.periods.preview("2026-11"))
+  );
+  engine.compute("2026-12");
+  const asked = new Set(
+    prepare.mock.calls
+      .map(([sql]) => sql)
+      .filter((sql) => /^\s*SELECT[^]*commission_line/u.test(sql))
+  );
+  prepare.mockRestore();
+  expect(asked.size).toBeGreaterThan(5);
+  for (const sql of asked) {
+    const count = Math.max(
+      ...[...sql.matchAll(/\?(\d?)/gu)].map(([, at], index) =>
+        at === "" ? index + 1 : Number(at)
+      )
+    );
+    const plan = (
+      engine.db
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(...Array.from({ length: count }, () => "[]")) as {
+        detail: string;
+      }[]
+    ).map(({ detail }) => detail);
+    expect(
+      plan.filter((step) => /^SCAN (l|c|commission_line)\b/u.test(step)),
+      sql
+    ).toEqual([]);
+  }
+});
+
+test("a person's card is read once however many jobs they did", () => {
+  const read = vi.fn<(id: string, options?: { deleted?: boolean }) => never>();
+  const { service, employee, hire } = setup({ staff: { get: read } });
+  read.mockImplementation(
+    (id, options) =>
+      (options === undefined
+        ? employee.staff.get(id)
+        : employee.staff.get(id, options)) as never
+  );
+  const ali = hire("Ali");
+  service.rules.save({ name: "%10", method: "percent", ratePpm: 100_000 });
+  const facts = Array.from({ length: 50 }, (_, index) => ({
+    staffId: ali.id,
+    date: "2026-11-03",
+    sourceType: "sale.line",
+    sourceId: `s${String(index)}`,
+    amount: 1_000,
+  }));
+  expect(service.periods.preview(NOVEMBER, { facts }).totalAmount).toBe(5_000);
+  // Once to know them, once more for their name on the statement.
+  expect(read).toHaveBeenCalledTimes(2);
 });
 
 test("a sales plan's period without terms is refused as its compute is", () => {

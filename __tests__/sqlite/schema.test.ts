@@ -17,6 +17,7 @@ import {
 import { describe, expect, test } from "vitest";
 
 import {
+  COMMISSION_LINE_INDEX_SQL,
   COMMISSION_MODULE,
   COMMISSION_RULE_BASIS_SQL,
   COMMISSION_SCHEMA_SQL,
@@ -43,10 +44,11 @@ describe("the module's tables", () => {
       from: 0,
       to: COMMISSION_SCHEMA_VERSION,
     });
-    expect(commissionSchemaVersion(db)).toBe(2);
+    expect(commissionSchemaVersion(db)).toBe(3);
     expect(COMMISSION_SCHEMA_STEPS).toEqual([
       COMMISSION_SCHEMA_SQL,
       COMMISSION_RULE_BASIS_SQL,
+      COMMISSION_LINE_INDEX_SQL,
     ]);
     expect(COMMISSION_SCHEMA_SQL).toContain("CREATE TABLE commission_line");
     expect(COMMISSION_MODULE).toMatchObject({
@@ -80,15 +82,33 @@ describe("the module's tables", () => {
     const db = fresh();
     migrateCommissionSchema(db);
     db.exec("ALTER TABLE commission_rule DROP COLUMN basis");
+    db.exec("DROP INDEX commission_line_carry_idx");
     db.exec("UPDATE commission_schema SET version = 1");
     db.exec(
       `INSERT INTO commission_rule (id, version, created_at, updated_at, name, method, currency)
        VALUES ('0193a3c4-7e21-7a3b-9c4d-000000000001', 1, '2026-11-12T07:00:00.000Z', '2026-11-12T07:00:00.000Z', 'x', 'per_job', 'TRY')`
     );
-    expect(migrateCommissionSchema(db)).toEqual({ from: 1, to: 2 });
+    expect(migrateCommissionSchema(db)).toEqual({ from: 1, to: 3 });
     expect(db.prepare("SELECT name, basis FROM commission_rule").all()).toEqual(
       [{ name: "x", basis: "" }]
     );
+  });
+
+  test("a file of the second version, as programs in use left it, gets the index alone", () => {
+    const db = fresh();
+    migrateCommissionSchema(db);
+    db.exec("DROP INDEX commission_line_carry_idx");
+    db.exec("UPDATE commission_schema SET version = 2");
+    const objects = () =>
+      (
+        db.prepare("SELECT name FROM sqlite_master ORDER BY name").all() as {
+          name: string;
+        }[]
+      ).map(({ name }) => name);
+    const before = objects();
+    expect(migrateCommissionSchema(db)).toEqual({ from: 2, to: 3 });
+    expect(objects()).toEqual([...before, "commission_line_carry_idx"].sort());
+    expect(migrateCommissionSchema(db)).toEqual({ from: 3, to: 3 });
   });
 
   test("the registry orders the synced tables after the ones they point at", () => {
