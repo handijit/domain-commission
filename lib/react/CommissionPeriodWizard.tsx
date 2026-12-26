@@ -3,6 +3,7 @@ import {
   Reference,
   useOnScreen,
   Wizard,
+  WriteButton,
 } from "@handijitcom/app-kit/react";
 import { addMonths } from "@handijitcom/date";
 import { monthDays, periodLabel } from "@handijitcom/domain-commission";
@@ -14,7 +15,6 @@ import type {
 } from "@handijitcom/domain-commission";
 import {
   Alert,
-  Button,
   DataTable,
   Field,
   FormGrid,
@@ -343,15 +343,14 @@ const CommissionPeriodWizard = ({
                       !isLocked ||
                       onPrint === undefined ? null : (
                         <FormGridItem span={6}>
-                          <Button
+                          <WriteButton
                             type="button"
                             variant={UIVariant.SECONDARY}
-                            onClick={() => {
-                              onPrint(period.id);
-                            }}
+                            isWrite={false}
+                            onClick={() => onPrint(period.id)}
                           >
                             {t.print}
-                          </Button>
+                          </WriteButton>
                         </FormGridItem>
                       )}
                     </FormGrid>

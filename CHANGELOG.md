@@ -6,6 +6,17 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-26
+
+### Fixed
+
+- "Prim dökümünü yazdır" says it is at work until the answer and takes no second press: `CommissionProvider`'s `onPrint`
+  may answer a promise. One that returns nothing works as before.
+
+### Changed
+
+- Requires `@handijitcom/app-kit` 8.25.1.
+
 ## [1.6.1] - 2026-12-26
 
 ### Changed

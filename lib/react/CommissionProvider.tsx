@@ -45,8 +45,11 @@ type CommissionProviderProps = {
   readonly onOpenPerson?: (staffId: string) => void;
   /** Opens the record a prim comes from (`CommissionSource.recordId`). */
   readonly onOpenSource?: (recordId: string) => void;
-  /** Prints a period's statement; without it there is no print button. */
-  readonly onPrint?: (periodId: string) => void;
+  /**
+   * Prints a period's statement; without it there is no print button. When it answers a promise
+   * the button is at work until then and takes no second press.
+   */
+  readonly onPrint?: (periodId: string) => void | Promise<void>;
   /** The company's time zone, where today is taken. Default `Europe/Istanbul`. */
   readonly timeZone?: string;
   /** The clock; default the computer's. */

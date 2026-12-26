@@ -1,6 +1,6 @@
 import { ReadOnlyProvider } from "@handijitcom/app-kit/react";
 import { toast } from "@handijitcom/ui";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { CommissionError } from "../../lib/index";
@@ -139,6 +139,34 @@ test("a final month is shown as it was and printed; it is not approved again", a
     expect(onClose).toHaveBeenCalledOnce();
   });
   expect(engine.calls).toEqual(["commission.period.preview"]);
+});
+
+test("the statement is asked for once until it is printed", async () => {
+  const engine = build();
+  engine.approve("2026-11");
+  let printed = (): void => undefined;
+  const onPrint = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        printed = resolve;
+      })
+  );
+  open(engine, { onPrint });
+  await people();
+  const button = () => screen.getByRole("button", { name: T.print });
+  click(T.print);
+  await waitFor(() => {
+    expect(button().getAttribute("aria-busy")).toBe("true");
+  });
+  fireEvent.click(button());
+  expect(onPrint).toHaveBeenCalledOnce();
+  printed();
+  await waitFor(() => {
+    expect(button().getAttribute("aria-busy")).not.toBe("true");
+  });
+  click(T.print);
+  expect(onPrint).toHaveBeenCalledTimes(2);
+  printed();
 });
 
 test("a month an earlier version computed and left is approved here", async () => {
