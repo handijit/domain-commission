@@ -129,16 +129,16 @@ the day a staff member left). Every write runs in the context's transaction; a r
 it read; a plan's new revision and a period's hand-written line move the plan's or the period's
 version.
 
-| Group       | Methods                                                                                        |
-| ----------- | ---------------------------------------------------------------------------------------------- |
-| `rules`     | `save`, `get`, `list`, `remove`                                                                |
-| `plans`     | `save`, `get`, `list`, `remove`, `saveRevision`, `revision`, `revisionOn`                      |
-| `shares`    | `save`, `list`, `remove`                                                                       |
-| `periods`   | `create`, `get`, `list`, `remove`, `compute`, `submit`, `approve`, `returnToDraft`, `markPaid` |
-| `lines`     | `list`, `addAdjustment`, `removeAdjustment`                                                    |
-| `statement` | `get`                                                                                          |
-| `disputes`  | `open`, `get`, `list`, `startReview`, `decide`                                                 |
-| `payouts`   | `prepare`, `list`, `markExported`                                                              |
+| Group       | Methods                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------- |
+| `rules`     | `save`, `get`, `list`, `remove`                                                                           |
+| `plans`     | `save`, `get`, `list`, `remove`, `saveRevision`, `revision`, `revisionOn`                                 |
+| `shares`    | `save`, `list`, `remove`                                                                                  |
+| `periods`   | `create`, `get`, `list`, `preview`, `remove`, `compute`, `submit`, `approve`, `returnToDraft`, `markPaid` |
+| `lines`     | `list`, `addAdjustment`, `removeAdjustment`                                                               |
+| `statement` | `get`                                                                                                     |
+| `disputes`  | `open`, `get`, `list`, `startReview`, `decide`                                                            |
+| `payouts`   | `prepare`, `list`, `markExported`                                                                         |
 
 ### Rules (rule periods)
 
@@ -261,20 +261,25 @@ const periods = commissionPeriods(data, commission, {
 const ops = commissionPeriodOps(world, periods);
 ```
 
-| Method                                 | What                                                                                     |
-| -------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `list()`                               | the rule periods, newest first                                                           |
-| `month("2026-12")`                     | the month's period, if any, each person's pay and sources, and whether the month is over |
-| `compute({ id, version })`             | computes the period again; `{ startsOn, endsOn, label? }` makes it first                 |
-| `approve(id, version)`                 | makes the period final                                                                   |
-| `pay({ id, version, paidOn, method })` | pays an approved period, once (with `money`)                                             |
-| `statement`, `basis`, `ofStaff`        | the lines, each person's part by source, and a person's last twelve periods              |
+| Method                                      | What                                                                                     |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `list()`                                    | the rule periods, newest first                                                           |
+| `month("2026-12")`                          | the month's period, if any, each person's pay and sources, and whether the month is over |
+| `preview("2026-12")`                        | the month as a compute would make it now, with its warnings; nothing is written          |
+| `compute({ id, version })`                  | computes the period again; `{ startsOn, endsOn, label? }` makes it first                 |
+| `approve(id, version)`                      | makes a computed period final                                                            |
+| `approveShown({ startsOn, endsOn, shown })` | makes, computes and approves the days' period in one transaction                         |
+| `pay({ id, version, paidOn, method })`      | pays an approved period, once (with `money`)                                             |
+| `statement`, `basis`, `ofStaff`             | the lines, each person's part by source, and a person's last twelve periods              |
 
 - **A source is paid once.** A fact whose source (for a per-job rule, its job) an approved period
   already paid is left out with the warning `already_paid`; after a full refund it may be paid
   again. A sale paid as it is collected therefore names each collection as its source.
 - **What is approved is what was shown.** The approval computes once more in its transaction and
-  is refused (`periodChanged`) when anyone's pay is different.
+  is refused (`periodChanged`) when anyone's pay is different. A preview and a compute take their
+  lines from the same calculation. `approveShown` is told what was shown (`{ staffId, amount }` a
+  person), writes nothing when it is refused, and answers the approved period when the same
+  request comes again.
 - **One way to pay.** With `account` (`domain-employee`'s `createStaffAccount`) the approval posts
   each person's pay to their staff account and it is paid from there. With `money` (the same port
   as the staff account's) the engine pays the period itself: one movement a person, marked paid in
@@ -312,8 +317,10 @@ record's own fields.
 </CommissionProvider>
 ```
 
-- `CommissionPeriodWizard`: "Ayın primini hesapla": the month, each person's prim with its
-  sources, the approval. It opens on the last month that ended, or on `month`.
+- `CommissionPeriodWizard`: "Ayın primini hesapla", one screen: the month, each person's prim with
+  its sources, the total and the approval. It opens on the last month that ended, or on `month`,
+  and shows a month as soon as it is chosen; only the approval writes. An approved month is shown
+  as it was, with "Prim dökümünü yazdır".
 - `CommissionPeriodsCard`: the periods with their state; with the provider's `pays`, "Öde".
 - `CommissionTab`: a person's Prim tab, source by source.
 

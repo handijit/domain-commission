@@ -1,10 +1,15 @@
-import { Reference, Wizard } from "@handijitcom/app-kit/react";
+import {
+  PatternState,
+  Reference,
+  useOnScreen,
+  Wizard,
+} from "@handijitcom/app-kit/react";
 import { addMonths } from "@handijitcom/date";
 import { monthDays, periodLabel } from "@handijitcom/domain-commission";
 import type {
   CommissionBasis,
   CommissionMonth,
-  ComputeResult,
+  CommissionPreview,
   ComputeWarning,
 } from "@handijitcom/domain-commission";
 import {
@@ -32,7 +37,7 @@ type CommissionPeriodWizardProps = {
   /** The month to start with (`YYYY-MM`); default the last one that ended. */
   readonly month?: string;
   /**
-   * Leaves the wizard: given up, approved, or an approved month looked at. Not called for an
+   * Leaves the page: given up, approved, or an approved month looked at. Not called for an
    * approval that ends after the user left the page.
    */
   readonly onClose: () => void;
@@ -101,244 +106,259 @@ const Warnings = ({
   );
 };
 
+/** The people of a month, each with what the prim comes from. */
+const People = ({
+  entries,
+}: Pick<CommissionMonth, "entries">): ReactElement => {
+  const { texts, words, onOpenPerson } = useCommissionScreens();
+  const t = texts.wizard;
+  return (
+    <DataTable<CommissionBasis>
+      label={t.people}
+      rows={[...entries]}
+      getRowKey={(row) => row.staffId}
+      emptyMessage={t.empty}
+      columns={[
+        {
+          key: "name",
+          label: words.person,
+          isAlwaysVisible: true,
+          render: (row) => (
+            <Reference
+              text={row.name}
+              onOpen={openerOf(row.staffId, onOpenPerson)}
+            />
+          ),
+        },
+        {
+          key: "sources",
+          label: words.jobs,
+          render: (row) => <Sources sources={row.sources} />,
+        },
+        {
+          key: "base",
+          label: words.base,
+          isMoney: true,
+          readOnly: "computed",
+          render: (row) => formatMoney(row.baseAmount),
+        },
+        {
+          key: "deduction",
+          label: t.deduction,
+          isMoney: true,
+          readOnly: "computed",
+          render: (row) => formatMoney(row.deductionAmount),
+        },
+        {
+          key: "payable",
+          label: texts.common.amount,
+          isMoney: true,
+          readOnly: "computed",
+          isAlwaysVisible: true,
+          render: (row) => formatMoney(row.payableAmount),
+        },
+      ]}
+    />
+  );
+};
+
+/** A month as it would be approved now, or why it could not be worked out. */
+type Answer = {
+  readonly month: string;
+  readonly result: CommissionPreview | null;
+  readonly error: string | null;
+};
+
+/** The month on screen, read again when another is chosen or by `renew`; nothing is written. */
+const useMonth = (month: string) => {
+  const { call, channels, texts } = useCommissionScreens();
+  const isOnScreen = useOnScreen();
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  /** The latest question: an answer to an earlier one is dropped. */
+  const asked = useRef(0);
+  const renew = async (): Promise<Answer | null> => {
+    asked.current += 1;
+    const question = asked.current;
+    const next: Answer = await call<CommissionPreview>(channels.preview, {
+      month,
+    }).then(
+      (result) => ({ month, result, error: null }),
+      (error: unknown) => ({
+        month,
+        result: null,
+        error: messageOf(error, texts.common.failed),
+      })
+    );
+    if (question !== asked.current || !isOnScreen()) return null;
+    setAnswer(next);
+    return next;
+  };
+  const latest = useRef(renew);
+  useEffect(() => {
+    latest.current = renew;
+  });
+  useEffect(() => {
+    void latest.current();
+  }, [month]);
+
+  return {
+    // Another month's prim is never shown, or approved, under this one's name.
+    answer: answer?.month === month ? answer : null,
+    renew,
+    isOnScreen,
+  };
+};
+
 /**
- * Ayın primini hesapla: the month, each person's prim with what it comes from, and the approval
- * that makes the month final. A final month is shown as it was; it is never computed again.
+ * Ayın primini hesapla, one screen: the month, each person's prim with what it comes from, the
+ * total, and the approval that computes the month and makes it final. Nothing is written before
+ * it. A final month is shown as it was, and can be printed.
  */
 const CommissionPeriodWizard = ({
   month: first,
   onClose,
 }: CommissionPeriodWizardProps): ReactElement => {
-  const {
-    call,
-    channels,
-    words,
-    texts,
-    say,
-    today,
-    pays,
-    onOpenPerson,
-    onPrint,
-  } = useCommissionScreens();
+  const { call, channels, texts, say, today, pays, onPrint } =
+    useCommissionScreens();
   const t = texts.wizard;
   const [month, setMonth] = useState(() => first ?? shift(today(), -1));
-  const [step, setStep] = useState(0);
-  const [result, setResult] = useState<CommissionMonth | null>(null);
-  const [warnings, setWarnings] = useState<readonly ComputeWarning[]>([]);
-  // Whoever left while the approval was being written stays where they went.
-  const isOnScreen = useRef(false);
-  useEffect(() => {
-    isOnScreen.current = true;
-    return () => {
-      isOnScreen.current = false;
-    };
-  }, []);
-  // Until it is computed the month has nobody in it.
-  const shown: CommissionMonth = result ?? {
-    month,
-    ...monthDays(month),
-    label: periodLabel(monthDays(month)),
-    isOver: true,
-    period: null,
-    entries: [],
-  };
-  const { period, entries } = shown;
+  const { answer, renew, isOnScreen } = useMonth(month);
+  const result = answer?.result ?? null;
+  const period = result?.period ?? null;
   const isLocked = isFinal(period?.status);
 
-  const compute = async (): Promise<string | null> => {
-    const read = (): Promise<CommissionMonth> =>
-      call<CommissionMonth>(channels.month, { month });
-    try {
-      const found = await read();
-      if (isFinal(found.period?.status)) {
-        setWarnings([]);
-        setResult(found);
-        return null;
-      }
-      const computed = await call<ComputeResult>(
-        channels.compute,
-        found.period === null
-          ? { startsOn: found.startsOn, endsOn: found.endsOn }
-          : { id: found.period.id, version: found.period.version }
-      );
-      setWarnings(computed.warnings);
-      setResult(await read());
-      return null;
-    } catch (error) {
-      return messageOf(error, texts.common.failed);
-    }
+  /** Why the month was not approved; the figures are read again for the next try. */
+  const refusal = async (reason: string): Promise<string> => {
+    const next = (await renew())?.result ?? null;
+    const canRetry = next !== null && !isFinal(next.period?.status);
+    return canRetry ? `${reason} ${t.renewed}` : reason;
+  };
+
+  /** Only what is on screen is approved. */
+  const check = async (): Promise<string | null> => {
+    if (answer === null) return t.computing;
+    return result === null ? await refusal(t.notComputed) : null;
   };
 
   const finish = async (): Promise<void> => {
-    // Taken back (Geri al) while it was on screen.
-    if (period === null) throw new Error(t.notComputed);
-    if (!isLocked) {
+    if (result !== null && !isLocked) {
       try {
         await call(channels.approve, {
-          id: period.id,
-          version: period.version,
+          startsOn: result.startsOn,
+          endsOn: result.endsOn,
+          shown: result.entries.map(({ staffId, payableAmount }) => ({
+            staffId,
+            amount: payableAmount,
+          })),
         });
       } catch (error) {
         // The wizard says it, in a notice when it is gone with its page.
-        throw new Error(messageOf(error, texts.common.failed), {
+        throw new Error(await refusal(messageOf(error, texts.common.failed)), {
           cause: error,
         });
       }
       toast.success(
-        say(pays ? t.approvedPays : t.approvedAccount, { month: shown.label })
+        say(pays ? t.approvedPays : t.approvedAccount, {
+          month: result.label,
+        })
       );
     }
-    if (isOnScreen.current) onClose();
+    // Whoever left while the approval was being written stays where they went.
+    if (isOnScreen()) onClose();
   };
 
+  const locks = pays ? t.approvePays : t.approveAccount;
+  const locked = pays ? t.lockedPays : t.lockedAccount;
   return (
     <Wizard
       title={t.title}
       finishLabel={isLocked ? t.close : t.approve}
-      stepIndex={step}
-      onStepChange={setStep}
+      footerNote={isLocked ? locked : locks}
+      isWrite={!isLocked}
       onCancel={onClose}
       onFinish={finish}
       testId="commission-wizard"
       steps={[
         {
           id: "month",
-          label: texts.common.month,
-          description: t.monthHint,
-          validate: compute,
-          render: () => (
-            <FormGrid>
-              <FormGridItem span={6}>
-                <Field label={texts.common.month} isRequired>
-                  {(props) => (
-                    <Select<string>
-                      {...props}
-                      label={texts.common.month}
-                      options={monthOptions(today())}
-                      value={month}
-                      onChange={(chosen) => {
-                        setMonth(chosen);
-                        // Another month's prim is never approved by what is on screen.
-                        setResult(null);
-                      }}
-                    />
-                  )}
-                </Field>
-              </FormGridItem>
-            </FormGrid>
-          ),
-        },
-        {
-          id: "people",
-          label: t.people,
-          description: isLocked ? t.lockedHint : t.peopleHint,
+          label: t.title,
+          validate: check,
           render: () => (
             <>
-              <Warnings warnings={warnings} />
-              <DataTable<CommissionBasis>
-                label={t.people}
-                rows={[...entries]}
-                getRowKey={(row) => row.staffId}
-                emptyMessage={t.empty}
-                columns={[
-                  {
-                    key: "name",
-                    label: words.person,
-                    isAlwaysVisible: true,
-                    render: (row) => (
-                      <Reference
-                        text={row.name}
-                        onOpen={openerOf(row.staffId, onOpenPerson)}
-                      />
-                    ),
-                  },
-                  {
-                    key: "sources",
-                    label: words.jobs,
-                    render: (row) => <Sources sources={row.sources} />,
-                  },
-                  {
-                    key: "base",
-                    label: words.base,
-                    isMoney: true,
-                    readOnly: "computed",
-                    render: (row) => formatMoney(row.baseAmount),
-                  },
-                  {
-                    key: "deduction",
-                    label: t.deduction,
-                    isMoney: true,
-                    readOnly: "computed",
-                    render: (row) => formatMoney(row.deductionAmount),
-                  },
-                  {
-                    key: "payable",
-                    label: texts.common.amount,
-                    isMoney: true,
-                    readOnly: "computed",
-                    isAlwaysVisible: true,
-                    render: (row) => formatMoney(row.payableAmount),
-                  },
-                ]}
-              />
-            </>
-          ),
-        },
-        {
-          id: "approve",
-          label: t.approval,
-          render: () => (
-            <FormGrid>
-              <FormGridItem span={6}>
-                <TotalsList
-                  items={[
-                    {
-                      term: texts.common.month,
-                      description: shown.label,
-                    },
-                    {
-                      term: t.peopleCount,
-                      description: String(
-                        entries.filter((entry) => entry.payableAmount > 0)
-                          .length
-                      ),
-                    },
-                    {
-                      term: t.total,
-                      description: formatMoney(period?.totalAmount ?? 0),
-                      isTotal: true,
-                    },
-                  ]}
-                />
-              </FormGridItem>
-              <FormGridItem span={6}>
-                {period === null || onPrint === undefined ? null : (
-                  <Button
-                    type="button"
-                    variant={UIVariant.SECONDARY}
-                    onClick={() => {
-                      onPrint(period.id);
-                    }}
+              <FormGrid>
+                <FormGridItem span={6}>
+                  <Field
+                    label={texts.common.month}
+                    hint={t.monthHint}
+                    isRequired
                   >
-                    {t.print}
-                  </Button>
+                    {(props) => (
+                      <Select<string>
+                        {...props}
+                        label={texts.common.month}
+                        options={monthOptions(today())}
+                        value={month}
+                        onChange={setMonth}
+                      />
+                    )}
+                  </Field>
+                </FormGridItem>
+              </FormGrid>
+              <PatternState
+                isLoading={result === null}
+                error={answer?.error ?? null}
+                onRetry={() => void renew()}
+              >
+                {result === null ? null : (
+                  <>
+                    <p>{isLocked ? t.lockedHint : t.peopleHint}</p>
+                    {result.isOver || isLocked ? null : (
+                      <Alert tone="info" testId="commission-running">
+                        {t.running}
+                      </Alert>
+                    )}
+                    <Warnings warnings={result.warnings} />
+                    <People entries={result.entries} />
+                    <FormGrid>
+                      <FormGridItem span={6}>
+                        <TotalsList
+                          items={[
+                            {
+                              term: t.peopleCount,
+                              description: String(
+                                result.entries.filter(
+                                  (entry) => entry.payableAmount > 0
+                                ).length
+                              ),
+                            },
+                            {
+                              term: t.total,
+                              description: formatMoney(result.totalAmount),
+                              isTotal: true,
+                            },
+                          ]}
+                        />
+                      </FormGridItem>
+                      {period === null ||
+                      !isLocked ||
+                      onPrint === undefined ? null : (
+                        <FormGridItem span={6}>
+                          <Button
+                            type="button"
+                            variant={UIVariant.SECONDARY}
+                            onClick={() => {
+                              onPrint(period.id);
+                            }}
+                          >
+                            {t.print}
+                          </Button>
+                        </FormGridItem>
+                      )}
+                    </FormGrid>
+                  </>
                 )}
-                <p>
-                  {isLocked
-                    ? pays
-                      ? t.lockedPays
-                      : t.lockedAccount
-                    : pays
-                      ? t.approvePays
-                      : t.approveAccount}
-                </p>
-                {shown.isOver || isLocked ? null : (
-                  <Alert tone="info" testId="commission-running">
-                    {t.running}
-                  </Alert>
-                )}
-              </FormGridItem>
-            </FormGrid>
+              </PatternState>
+            </>
           ),
         },
       ]}

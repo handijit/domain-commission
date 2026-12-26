@@ -27,6 +27,7 @@ const COMMISSION_API_METHODS: readonly CommissionMethod[] = [
   "shares.list",
   "periods.get",
   "periods.list",
+  "periods.preview",
   "lines.list",
   "statement.get",
   "disputes.get",

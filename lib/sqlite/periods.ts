@@ -15,6 +15,7 @@ import {
 import type {
   CalculationNotes,
   ComputeInput,
+  ComputeWarning,
   Line,
   LineApi,
   LineDraft,
@@ -22,6 +23,7 @@ import type {
   Period,
   PeriodApi,
   PeriodId,
+  PeriodInput,
   PeriodStatus,
   PlanId,
   PlanRevisionId,
@@ -33,6 +35,7 @@ import type { Context } from "./context";
 import type { PlansPart } from "./plans";
 import type { RulesPart } from "./rules";
 import type { SharesPart } from "./shares";
+import { statementEntries } from "./statement";
 
 type PeriodRow = {
   id: string;
@@ -151,6 +154,17 @@ const lineValues = (
 
 const LIVE_LINES =
   "SELECT * FROM commission_line WHERE period_id = ? AND deleted_at IS NULL";
+
+/** What the calculation reads of a period; `id` is empty for one that is not stored yet. */
+type Span = {
+  readonly id: string;
+  readonly planId: string | null;
+  readonly startsOn: string;
+  readonly endsOn: string;
+};
+
+/** Text by its code units, as SQLite's `ORDER BY` has it. */
+const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 type PeriodsPart = {
   periods: PeriodApi;
@@ -285,24 +299,30 @@ const createPeriods = (
     return toLine(row);
   };
 
-  const create: PeriodApi["create"] = (input) => {
+  /** A new period's checked fields: refused on wrong days, and over another period's days. */
+  const fresh = (input: PeriodInput) => {
     const { value, fields } = validatePeriodInput(input, x.texts);
     x.invalid(fields);
-    return x.tx(() => {
-      const plan = value.planId === null ? null : plans.plan(value.planId);
-      const clash = x.get<{ label: string }>(
-        `SELECT label FROM commission_period
+    const plan = value.planId === null ? null : plans.plan(value.planId);
+    const clash = x.get<{ label: string }>(
+      `SELECT label FROM commission_period
           WHERE deleted_at IS NULL AND plan_id IS ? AND starts_on <= ? AND ends_on >= ?`,
-        value.planId,
-        value.endsOn,
-        value.startsOn
-      );
-      if (clash !== undefined) x.fail("periodOverlaps", { label: clash.label });
-      const steps =
-        value.approvalSteps ??
-        (plan === null
-          ? []
-          : (plans.revisionOn(plan.id, value.startsOn)?.approvalSteps ?? []));
+      value.planId,
+      value.endsOn,
+      value.startsOn
+    );
+    if (clash !== undefined) x.fail("periodOverlaps", { label: clash.label });
+    const steps =
+      value.approvalSteps ??
+      (plan === null
+        ? []
+        : (plans.revisionOn(plan.id, value.startsOn)?.approvalSteps ?? []));
+    return { ...value, steps };
+  };
+
+  const create: PeriodApi["create"] = (input) =>
+    x.tx(() => {
+      const { steps, ...value } = fresh(input);
       const row = x.stores.period.insert({
         plan_id: value.planId,
         plan_revision_id: null,
@@ -316,7 +336,6 @@ const createPeriods = (
       }) as PeriodRow;
       return toPeriod(row);
     });
-  };
 
   const get: PeriodApi["get"] = (id) => {
     const row = x.get<PeriodRow>(
@@ -351,7 +370,7 @@ const createPeriods = (
   const notes = (): CalculationNotes => x.texts.notes;
 
   /** The checks of a compute input: an engine's mistake is a `TypeError`, never stored. */
-  const checkInput = (item: Period, input: ComputeInput): void => {
+  const checkInput = (item: Span, input: ComputeInput): void => {
     const wrong = (what: string): never => {
       throw new TypeError(`periods.compute: ${what}`);
     };
@@ -466,127 +485,130 @@ const createPeriods = (
     }
   };
 
-  const compute: PeriodApi["compute"] = (id, version, input) =>
-    x.tx(() => {
-      const item = period(id);
-      writable(item);
-      checkInput(item, input);
-      noOpenDisputes(item);
-      // Earlier computed lines go; hand-written ones stay.
-      removeLines(
-        x.all<LineRow>(`${LIVE_LINES} AND origin = 'computed'`, item.id)
-      );
-      let revisionId: string | null = null;
-      let result;
-      if (item.planId === null) {
-        const isJobTaken = (
-          staffId: string,
-          jobType: string,
-          jobId: string
-        ): boolean =>
-          x.get(
-            `SELECT 1 FROM commission_line
+  /**
+   * The lines a period's facts give, those its earlier periods carry into it first. Reads only:
+   * a preview shows what a compute stores because both take their lines from here. The period's
+   * own stored lines never count.
+   */
+  const calculate = (
+    item: Span,
+    input: ComputeInput
+  ): {
+    drafts: LineDraft[];
+    revisionId: string | null;
+    warnings: ComputeWarning[];
+  } => {
+    let revisionId: string | null = null;
+    let result;
+    if (item.planId === null) {
+      const isJobTaken = (
+        staffId: string,
+        jobType: string,
+        jobId: string
+      ): boolean =>
+        x.get(
+          `SELECT 1 FROM commission_line
               WHERE deleted_at IS NULL AND kind = 'deduction' AND staff_id = ?
                 AND job_type = ? AND job_id = ? AND period_id <> ?`,
-            staffId,
-            jobType,
-            jobId,
-            item.id
-          ) !== undefined;
-        result = calculateRuleLines({
-          rules: rules.active(),
-          facts: input.facts ?? [],
-          returns: input.returns ?? [],
-          windowOf: rules.windowOf,
-          priorJobLines: (jobType, jobId) =>
+          staffId,
+          jobType,
+          jobId,
+          item.id
+        ) !== undefined;
+      result = calculateRuleLines({
+        rules: rules.active(),
+        facts: input.facts ?? [],
+        returns: input.returns ?? [],
+        windowOf: rules.windowOf,
+        priorJobLines: (jobType, jobId) =>
+          x
+            .all<LineRow>(
+              `SELECT * FROM commission_line
+                  WHERE deleted_at IS NULL AND kind IN ('base', 'clawback')
+                    AND job_type = ? AND job_id = ? AND period_id <> ?`,
+              jobType,
+              jobId,
+              item.id
+            )
+            .map((row) => ({
+              staffId: row.staff_id,
+              ruleId: row.rule_id,
+              baseAmount: row.base_amount,
+              amount: row.amount,
+            })),
+        deducted: (staffId, fact) =>
+          isJobTaken(staffId, fact.jobType, fact.jobId),
+        refunds: {
+          facts: input.refunds ?? [],
+          // A plan's lines have no rule: another period kind pays a source its own way.
+          linesOf: (sourceType, sourceId) =>
             x
               .all<LineRow>(
                 `SELECT * FROM commission_line
-                  WHERE deleted_at IS NULL AND kind IN ('base', 'clawback')
-                    AND job_type = ? AND job_id = ? AND period_id <> ?`,
-                jobType,
-                jobId,
-                item.id
-              )
-              .map((row) => ({
-                staffId: row.staff_id,
-                ruleId: row.rule_id,
-                baseAmount: row.base_amount,
-                amount: row.amount,
-              })),
-          deducted: (staffId, fact) =>
-            isJobTaken(staffId, fact.jobType, fact.jobId),
-          refunds: {
-            facts: input.refunds ?? [],
-            // A plan's lines have no rule: another period kind pays a source its own way.
-            linesOf: (sourceType, sourceId) =>
-              x
-                .all<LineRow>(
-                  `SELECT * FROM commission_line
                     WHERE deleted_at IS NULL AND rule_id IS NOT NULL AND period_id <> ?
                       AND ((kind = 'base' AND source_type = ? AND source_id = ?)
                         OR (kind = 'clawback' AND ref_type = ? AND ref_id = ?))
                     ORDER BY created_at, id`,
-                  item.id,
-                  sourceType,
-                  sourceId,
-                  sourceType,
-                  sourceId
-                )
-                .map(toLine),
-            isJobTaken,
-            note: x.texts.notes.refund,
-          },
-          notes: notes(),
-        });
-      } else {
-        const plan = plans.plan(item.planId);
-        const revision =
-          plans.revisionOn(plan.id, item.startsOn) ??
-          x.fail("noRevision", { name: plan.name, day: item.startsOn });
-        revisionId = revision.id;
-        const quantity = revision.basis === "quantity";
-        result = calculatePlanLines({
-          revision,
-          scope: plan.scope,
-          period: item,
-          sales: input.sales ?? [],
-          targets: input.targets ?? [],
-          participants: input.participants,
-          sharesFor: shares.sharesFor,
-          prior: (staffId, sourceType, sourceId) => {
-            // The same plan's earlier periods: another plan pays the same line its own way.
-            const rows = x.all<LineRow>(
-              `SELECT l.* FROM commission_line l
+                item.id,
+                sourceType,
+                sourceId,
+                sourceType,
+                sourceId
+              )
+              .map(toLine),
+          isJobTaken,
+          note: x.texts.notes.refund,
+        },
+        notes: notes(),
+      });
+    } else {
+      const plan = plans.plan(item.planId);
+      const revision =
+        plans.revisionOn(plan.id, item.startsOn) ??
+        x.fail("noRevision", { name: plan.name, day: item.startsOn });
+      revisionId = revision.id;
+      const quantity = revision.basis === "quantity";
+      result = calculatePlanLines({
+        revision,
+        scope: plan.scope,
+        period: item,
+        sales: input.sales ?? [],
+        targets: input.targets ?? [],
+        participants: input.participants,
+        sharesFor: shares.sharesFor,
+        prior: (staffId, sourceType, sourceId) => {
+          // The same plan's earlier periods: another plan pays the same line its own way.
+          const rows = x.all<LineRow>(
+            `SELECT l.* FROM commission_line l
                  JOIN commission_period p ON p.id = l.period_id
                 WHERE l.deleted_at IS NULL AND l.kind = 'base' AND l.staff_id = ?
                   AND l.source_type = ? AND l.source_id = ? AND l.period_id <> ?
                   AND p.plan_id = ? AND p.deleted_at IS NULL`,
-              staffId,
-              sourceType,
-              sourceId,
-              item.id,
-              plan.id
-            );
-            if (rows.length === 0) return null;
-            return {
-              earned: rows.reduce((sum, row) => sum + row.earned_amount, 0),
-              vested: rows.reduce((sum, row) => sum + row.amount, 0),
-              value: rows.reduce(
-                (sum, row) =>
-                  sum + (quantity ? (row.quantity as number) : row.base_amount),
-                0
-              ),
-              forfeited: rows.some((row) => row.state === "forfeited"),
-            };
-          },
-          leftOn: (staffId) => x.staff(staffId, { deleted: true }).leftOn,
-          notes: notes(),
-        });
-      }
-      // Deductions an earlier period of the same kind could not cover come in first.
-      const carried = x.all<LineRow & { label: string }>(
-        `SELECT l.*, p.label FROM commission_line l
+            staffId,
+            sourceType,
+            sourceId,
+            item.id,
+            plan.id
+          );
+          if (rows.length === 0) return null;
+          return {
+            earned: rows.reduce((sum, row) => sum + row.earned_amount, 0),
+            vested: rows.reduce((sum, row) => sum + row.amount, 0),
+            value: rows.reduce(
+              (sum, row) =>
+                sum + (quantity ? (row.quantity as number) : row.base_amount),
+              0
+            ),
+            forfeited: rows.some((row) => row.state === "forfeited"),
+          };
+        },
+        leftOn: (staffId) => x.staff(staffId, { deleted: true }).leftOn,
+        notes: notes(),
+      });
+    }
+    // Deductions an earlier period of the same kind could not cover come in first.
+    const carried = x.all<LineRow & { label: string }>(
+      `SELECT l.*, p.label FROM commission_line l
            JOIN commission_period p ON p.id = l.period_id
           WHERE l.deleted_at IS NULL AND l.kind = 'carry_out' AND p.deleted_at IS NULL
             AND p.status IN ('approved', 'paid') AND p.ends_on < ? AND p.plan_id IS ?
@@ -595,24 +617,77 @@ const createPeriods = (
                WHERE c.deleted_at IS NULL AND c.kind = 'carry_in' AND c.ref_id = l.id
                  AND c.period_id <> ?)
           ORDER BY p.ends_on, l.created_at, l.id`,
-        item.startsOn,
-        item.planId,
-        item.id
-      );
-      const drafts: LineDraft[] = [
-        ...carried.map((row) =>
-          lineDraft({
-            staffId: row.staff_id,
-            kind: "carry_in",
-            date: item.startsOn,
-            amount: -row.amount,
-            refType: COMMISSION_RECORD_TYPES.line,
-            refId: row.id,
-            note: fillText(x.texts.notes.carryIn, { label: row.label }),
-          })
+      item.startsOn,
+      item.planId,
+      item.id
+    );
+    const drafts: LineDraft[] = [
+      ...carried.map((row) =>
+        lineDraft({
+          staffId: row.staff_id,
+          kind: "carry_in",
+          date: item.startsOn,
+          amount: -row.amount,
+          refType: COMMISSION_RECORD_TYPES.line,
+          refId: row.id,
+          note: fillText(x.texts.notes.carryIn, { label: row.label }),
+        })
+      ),
+      ...result.lines,
+    ];
+    return { drafts, revisionId, warnings: result.warnings };
+  };
+
+  const preview: PeriodApi["preview"] = (of, input) => {
+    let item: Span;
+    let written: Line[] = [];
+    if ("id" in of) {
+      const stored = period(of.id);
+      writable(stored);
+      noOpenDisputes(stored);
+      item = stored;
+      // What a compute keeps: the lines written by hand.
+      written = x
+        .all<LineRow>(LIVE_LINES, stored.id)
+        .filter((row) => row.origin === "manual")
+        .map(toLine);
+    } else item = { ...fresh(of), id: "" };
+    checkInput(item, input);
+    const { drafts, warnings } = calculate(item, input);
+    const now = x.data.now();
+    const lines = [
+      ...written,
+      ...[
+        ...drafts,
+        ...carryOutLines(
+          [...written, ...drafts],
+          item.endsOn,
+          x.texts.notes.carryOut
         ),
-        ...result.lines,
-      ];
+      ].map((draft, index) => ({
+        ...(draft as unknown as Line),
+        id: `preview:${String(index)}` as LineId,
+        version: 0,
+        createdAt: now,
+        updatedAt: now,
+        periodId: item.id as PeriodId,
+        origin: "computed" as const,
+      })),
+    ].sort((a, b) => order(a.staffId, b.staffId) || order(a.date, b.date));
+    return { ...statementEntries(x, lines), warnings };
+  };
+
+  const compute: PeriodApi["compute"] = (id, version, input) =>
+    x.tx(() => {
+      const item = period(id);
+      writable(item);
+      checkInput(item, input);
+      noOpenDisputes(item);
+      const { drafts, revisionId, warnings } = calculate(item, input);
+      // Earlier computed lines go; hand-written ones stay.
+      removeLines(
+        x.all<LineRow>(`${LIVE_LINES} AND origin = 'computed'`, item.id)
+      );
       for (const draft of drafts)
         x.stores.line.insert(lineValues(item.id, draft, "computed"));
       refreshCarry(item);
@@ -629,7 +704,7 @@ const createPeriods = (
         period: updated,
         lines: lines.length,
       });
-      return { period: updated, lines, warnings: result.warnings };
+      return { period: updated, lines, warnings };
     });
 
   const submit: PeriodApi["submit"] = (id, version) =>
@@ -764,6 +839,7 @@ const createPeriods = (
       create,
       get,
       list,
+      preview,
       remove,
       compute,
       submit,

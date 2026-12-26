@@ -43,6 +43,7 @@ describe("period channels", () => {
     expect(commissionPeriodOperations()).toEqual({
       "commission.period.list": "read",
       "commission.month": "read",
+      "commission.period.preview": "read",
       "commission.statement": "read",
       "commission.staff": "read",
       "commission.period.compute": "write",

@@ -15,6 +15,7 @@ import type {
   CommissionPeriods,
   CommissionSource,
   CommissionTextOverrides,
+  ComputeInput,
   ComputeResult,
   ComputeWarning,
   Line,
@@ -23,6 +24,7 @@ import type {
   PeriodFacts,
   Rule,
   RuleReader,
+  ShownPay,
   Statement,
   WorkFact,
 } from "@handijitcom/domain-commission";
@@ -55,14 +57,27 @@ type CommissionPeriodsOptions = {
   readonly texts?: CommissionTextOverrides;
 };
 
-/** Each person's pay of a statement, to tell whether two of them pay the same. */
-const payOf = (statement: Statement): string =>
+/** Each person's pay, to tell whether two lists of them pay the same. */
+const payOf = (pays: readonly ShownPay[]): string =>
   JSON.stringify(
-    statement.entries
-      .filter((entry) => entry.payableAmount !== 0)
-      .map((entry) => [entry.staffId, entry.payableAmount])
+    pays
+      .filter(({ amount }) => amount !== 0)
+      .map(({ staffId, amount }) => [staffId, amount])
       .sort()
   );
+
+const paysOf = (entries: Statement["entries"]): ShownPay[] =>
+  entries.map(({ staffId, payableAmount }) => ({
+    staffId,
+    amount: payableAmount,
+  }));
+
+const isFinal = ({ status }: Period): boolean =>
+  status === "approved" || status === "paid";
+
+/** Whether a period is no draft any more: it is shown as it is stored. */
+const isSettled = (period: Period): boolean =>
+  !["open", "computed"].includes(period.status);
 
 /**
  * An engine's commission periods over the service: computed from the facts the engine gathers,
@@ -107,14 +122,22 @@ const commissionPeriods = (
 
   const list = (): Period[] => service.periods.list({ planId: null });
 
-  const run = (period: Period): ComputeResult => {
+  const ofDays = ({ startsOn, endsOn }: PeriodDays): Period | null =>
+    list().find(
+      (each) => each.startsOn === startsOn && each.endsOn === endsOn
+    ) ?? null;
+
+  /** What the days are computed from, and what of it an approved period already paid. */
+  const work = (
+    days: PeriodDays
+  ): { input: ComputeInput; paidBefore: ComputeWarning[] } => {
     const active = service.rules.list({ active: true });
     const ruleOf = (fact: WorkFact): Rule | undefined => pickRule(active, fact);
     const { facts, returns, refunds } = gather(
-      { startsOn: period.startsOn, endsOn: period.endsOn },
+      { startsOn: days.startsOn, endsOn: days.endsOn },
       { active, ruleOf }
     );
-    const warnings: ComputeWarning[] = [];
+    const paidBefore: ComputeWarning[] = [];
     const due = facts.filter((fact) => {
       // A return job pays nothing, and a negative fact takes back.
       if (
@@ -128,7 +151,7 @@ const commissionPeriods = (
         (isJob ? fact.jobId : null) ?? fact.sourceId
       );
       if (!isDue)
-        warnings.push({
+        paidBefore.push({
           code: "already_paid",
           sourceType: fact.sourceType,
           sourceId: fact.sourceId,
@@ -136,48 +159,79 @@ const commissionPeriods = (
         });
       return isDue;
     });
-    const result = service.periods.compute(period.id, period.version, {
-      facts: due,
-      ...(returns === undefined ? {} : { returns }),
-      ...(refunds === undefined ? {} : { refunds }),
-    });
-    return { ...result, warnings: [...warnings, ...result.warnings] };
+    return {
+      input: {
+        facts: due,
+        ...(returns === undefined ? {} : { returns }),
+        ...(refunds === undefined ? {} : { refunds }),
+      },
+      paidBefore,
+    };
   };
+
+  const run = (period: Period): ComputeResult => {
+    const { input, paidBefore } = work(period);
+    const result = service.periods.compute(period.id, period.version, input);
+    return { ...result, warnings: [...paidBefore, ...result.warnings] };
+  };
+
+  const open = (days: PeriodDays, label?: string): Period =>
+    service.periods.create({
+      startsOn: days.startsOn,
+      endsOn: days.endsOn,
+      label: label?.trim() || periodLabel(days),
+    });
 
   const compute: CommissionPeriods["compute"] = (input) =>
     context.transaction(() =>
       run(
         "id" in input
           ? { ...required(input.id), version: input.version }
-          : service.periods.create({
-              startsOn: input.startsOn,
-              endsOn: input.endsOn,
-              label: input.label?.trim() || periodLabel(input),
-            })
+          : open(input, input.label)
       )
     );
+
+  /** Approves a period that was just computed, when it pays what was shown. */
+  const settle = (
+    { id, version, label }: Period,
+    shown: readonly ShownPay[]
+  ): Period => {
+    const pays = paysOf(service.statement.get(id).entries);
+    if (payOf(pays) !== payOf(shown))
+      throw commissionError(texts, "periodChanged", { label });
+    const approved = service.periods.approve(id, version);
+    account?.postCommission({
+      periodId: approved.id,
+      label: approved.label,
+      endsOn: approved.endsOn,
+      lines: pays,
+    });
+    return approved;
+  };
 
   const approve: CommissionPeriods["approve"] = (id, version) =>
     context.transaction(() => {
       const period = { ...required(id), version };
-      const shown = payOf(service.statement.get(id));
-      const current =
-        period.status === "computed" ? run(period).period : period;
-      if (payOf(service.statement.get(id)) !== shown)
-        throw commissionError(texts, "periodChanged", { label: period.label });
-      const approved = service.periods.approve(id, current.version);
-      account?.postCommission({
-        periodId: approved.id,
-        label: approved.label,
-        endsOn: approved.endsOn,
-        lines: service.statement
-          .get(id)
-          .entries.map(({ staffId, payableAmount }) => ({
-            staffId,
-            amount: payableAmount,
-          })),
-      });
-      return approved;
+      const shown = paysOf(service.statement.get(id).entries);
+      return settle(
+        period.status === "computed" ? run(period).period : period,
+        shown
+      );
+    });
+
+  const approveShown: CommissionPeriods["approveShown"] = ({
+    shown,
+    ...days
+  }) =>
+    context.transaction(() => {
+      const known = ofDays(days);
+      if (
+        known !== null &&
+        isFinal(known) &&
+        payOf(paysOf(service.statement.get(known.id).entries)) === payOf(shown)
+      )
+        return known;
+      return settle(run(known ?? open(days)).period, shown);
     });
 
   const pay: CommissionPeriods["pay"] = ({ id, version, paidOn, method }) => {
@@ -216,8 +270,8 @@ const commissionPeriods = (
       ...(staffId === undefined ? [] : [staffId])
     );
 
-  const basis: CommissionPeriods["basis"] = (id, staffId) =>
-    statement(id, staffId).entries.map((entry): CommissionBasis => {
+  const basisOf = (entries: Statement["entries"]): CommissionBasis[] =>
+    entries.map((entry): CommissionBasis => {
       const sources = new Map<string, CommissionBasisSource>();
       for (const line of entry.lines) {
         const named = sourceOf(line);
@@ -247,26 +301,56 @@ const commissionPeriods = (
       };
     });
 
+  const basis: CommissionPeriods["basis"] = (id, staffId) =>
+    basisOf(statement(id, staffId).entries);
+
+  const monthOf = (month: string) => {
+    const days = monthDays(month);
+    return {
+      month,
+      ...days,
+      label: periodLabel(days),
+      isOver: todayIso(context.now(), timeZone) > days.endsOn,
+      period: ofDays(days),
+    };
+  };
+
+  const preview: CommissionPeriods["preview"] = (month) => {
+    const shown = monthOf(month);
+    const { period, startsOn, endsOn } = shown;
+    if (period !== null && isSettled(period))
+      return {
+        ...shown,
+        entries: basis(period.id),
+        totalAmount: period.totalAmount,
+        warnings: [],
+      };
+    const { input, paidBefore } = work({ startsOn, endsOn });
+    const { entries, totalAmount, warnings } = service.periods.preview(
+      period === null ? { startsOn, endsOn } : { id: period.id },
+      input
+    );
+    return {
+      ...shown,
+      entries: basisOf(entries),
+      totalAmount,
+      warnings: [...paidBefore, ...warnings],
+    };
+  };
+
   return Object.freeze({
     list,
     month: (month) => {
-      const days = monthDays(month);
-      const period =
-        list().find(
-          (each) =>
-            each.startsOn === days.startsOn && each.endsOn === days.endsOn
-        ) ?? null;
+      const shown = monthOf(month);
       return {
-        month,
-        ...days,
-        label: periodLabel(days),
-        isOver: todayIso(context.now(), timeZone) > days.endsOn,
-        period,
-        entries: period === null ? [] : basis(period.id),
+        ...shown,
+        entries: shown.period === null ? [] : basis(shown.period.id),
       };
     },
+    preview,
     compute,
     approve,
+    approveShown,
     pay,
     statement,
     basis,

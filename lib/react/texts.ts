@@ -43,6 +43,8 @@ const COMMISSION_SCREEN_TEXTS = {
     approve: "Primi onayla",
     close: "Tamam",
     notComputed: "Önce ayın primini hesaplayın.",
+    computing: "Hesap sürüyor; tutarlar gelince onaylayın.",
+    renewed: "Tutarlar yenilendi; denetleyip yeniden onaylayın.",
     /** What the approval does: the prim goes to the staff account, or is paid from the list. */
     approveAccount:
       "Onaylayınca her kişinin primi hesabına alacak olarak geçer ve ay kilitlenir.",

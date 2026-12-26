@@ -478,6 +478,14 @@ type ComputeResult = {
   warnings: ComputeWarning[];
 };
 
+/** What a compute would give, with nothing written (`periods.preview`). */
+type ComputePreview = {
+  /** Each staff member's lines and totals, as the statement of the computed period has them. */
+  entries: StatementEntry[];
+  totalAmount: number;
+  warnings: ComputeWarning[];
+};
+
 // ------------------------------------------------------------------------------------ lines ---
 
 /** A line of a period. */
@@ -625,6 +633,7 @@ export type {
   Approval,
   CommissionEvent,
   ComputeInput,
+  ComputePreview,
   ComputeResult,
   ComputeWarning,
   Dispute,

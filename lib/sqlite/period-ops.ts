@@ -5,12 +5,15 @@ import {
   COMMISSION_TEXTS,
   commissionPeriodChannels,
   isPeriodMonth,
+  LIMITS,
 } from "@handijitcom/domain-commission";
 import type {
+  ApproveShownInput,
   CommissionPeriods,
   CommissionTextOverrides,
   ComputePeriodInput,
   PayPeriodInput,
+  ShownPay,
 } from "@handijitcom/domain-commission";
 import { inputSchema } from "@handijitcom/engine-kit";
 import type { StandardSchema } from "@handijitcom/engine-kit";
@@ -59,10 +62,20 @@ const input = <T>(
     return issues.length > 0 ? { issues } : { value: output as T };
   });
 
+/** Whether a value is each person's pay as a screen showed it. */
+const isShown = (value: unknown): value is readonly ShownPay[] =>
+  Array.isArray(value) &&
+  value.length <= LIMITS.facts &&
+  value.every((each: unknown) => {
+    const { staffId, amount } = (each ?? {}) as Partial<ShownPay>;
+    return typeof staffId === "string" && Number.isSafeInteger(amount);
+  });
+
 /**
  * The period operations of an engine (`commissionPeriodChannels`, `commissionPeriodOperations`):
- * the periods, a month with each person's pay, a computation (one undo step), the approval that
- * makes a period final (no undo), the payment, a statement and a person's last periods. Each
+ * the periods, a month with each person's pay as stored or as it would be computed now, a
+ * computation (one undo step), the approval that makes a period final (no undo; by the period's
+ * version, or by the days and what was shown), the payment, a statement and a person's last periods. Each
  * answers `{ ok: true, value }` or the refusal (`operationTable`).
  */
 const commissionPeriodOps = (
@@ -90,6 +103,9 @@ const commissionPeriodOps = (
     message: texts.fields.invalidDay,
   };
   const versioned = { id, version };
+  const month = input<{ month: string }>(() => ({
+    month: { isRight: isPeriodMonth, message: texts.periods.invalidMonth },
+  }));
 
   return operationTable(world, module, {
     [channels.list]: operation({
@@ -97,13 +113,12 @@ const commissionPeriodOps = (
       run: () => periods.list(),
     }),
     [channels.month]: operation({
-      input: input<{ month: string }>(() => ({
-        month: {
-          isRight: isPeriodMonth,
-          message: texts.periods.invalidMonth,
-        },
-      })),
-      run: ({ month }) => periods.month(month),
+      input: month,
+      run: ({ month: of }) => periods.month(of),
+    }),
+    [channels.preview]: operation({
+      input: month,
+      run: ({ month: of }) => periods.preview(of),
     }),
     [channels.statement]: operation({
       input: input<{ id: string; staff?: string }>(() => ({
@@ -134,9 +149,24 @@ const commissionPeriodOps = (
       run: (period) => periods.compute(period),
     }),
     [channels.approve]: operation({
-      input: input<{ id: string; version: number }>(() => versioned),
+      input: input<{ id: string; version: number } | ApproveShownInput>(
+        (given) =>
+          (given.shown ?? undefined) === undefined
+            ? versioned
+            : {
+                startsOn: day,
+                endsOn: day,
+                shown: {
+                  isRight: isShown,
+                  message: texts.periods.invalidVersion,
+                },
+              }
+      ),
       write: true,
-      run: (period) => periods.approve(period.id, period.version),
+      run: (period) =>
+        "id" in period
+          ? periods.approve(period.id, period.version)
+          : periods.approveShown(period),
     }),
     ...(pay
       ? {

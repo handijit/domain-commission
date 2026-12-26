@@ -1,6 +1,7 @@
 import type {
   AdjustmentInput,
   ComputeInput,
+  ComputePreview,
   ComputeResult,
   Dispute,
   DisputeDecision,
@@ -62,6 +63,14 @@ type PeriodApi = {
   get: (id: string) => Period | null;
   /** Live periods, the latest first. */
   list: (query?: PeriodQuery) => Period[];
+  /**
+   * What `compute` would give for a period there is (`id`) or for a new one's days, by the same
+   * calculation and refused alike; writes nothing.
+   */
+  preview: (
+    period: { readonly id: string } | PeriodInput,
+    input: ComputeInput
+  ) => ComputePreview;
   /** Removes a period that is not approved, with its lines. */
   remove: (id: string, version: number) => void;
   /** Computes the draft lines from the facts; replaces the computed ones, keeps adjustments. */

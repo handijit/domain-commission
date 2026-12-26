@@ -2,6 +2,7 @@ import type { PaymentMethod } from "@handijitcom/domain-employee";
 
 import type {
   ComputeResult,
+  ComputeWarning,
   Line,
   Period,
   PeriodStatus,
@@ -72,6 +73,19 @@ type CommissionMonth = PeriodDays & {
   readonly entries: readonly CommissionBasis[];
 };
 
+/** A month before its approval, as it would be approved now; a final one as it was. */
+type CommissionPreview = CommissionMonth & {
+  readonly totalAmount: number;
+  /** What was left out; none for a final month. */
+  readonly warnings: readonly ComputeWarning[];
+};
+
+/** What a screen shows a person will be paid. */
+type ShownPay = { readonly staffId: string; readonly amount: number };
+
+/** Days to approve, with each person's pay as it was shown. */
+type ApproveShownInput = PeriodDays & { readonly shown: readonly ShownPay[] };
+
 /** A period that pays a person something, for their page. */
 type StaffCommission = PeriodDays & {
   readonly periodId: string;
@@ -99,6 +113,11 @@ type CommissionPeriods = {
   readonly list: () => Period[];
   /** A month's period (`YYYY-MM`) with each person's pay. */
   readonly month: (month: string) => CommissionMonth;
+  /**
+   * A month as `compute` would make it now, by the same calculation; nothing is written, so a
+   * read-only program shows it too. A final month (or one in approval) is as it is stored.
+   */
+  readonly preview: (month: string) => CommissionPreview;
   /** Computes a period from the engine's facts, making it first when it is new. */
   readonly compute: (input: ComputePeriodInput) => ComputeResult;
   /**
@@ -107,6 +126,12 @@ type CommissionPeriods = {
    * person's pay goes to their account in the same transaction.
    */
   readonly approve: (id: string, version: number) => Period;
+  /**
+   * Makes the days' period, computes and approves it in one transaction. Refused with nothing
+   * written (`periodChanged`) when anyone's pay is not what was shown. The same request again
+   * answers the approved period and writes nothing.
+   */
+  readonly approveShown: (input: ApproveShownInput) => Period;
   /** Pays an approved period's people through `money` and marks it paid, once. */
   readonly pay: (input: PayPeriodInput) => Period;
   readonly statement: (id: string, staffId?: string) => Statement;
@@ -120,19 +145,29 @@ type CommissionPeriods = {
 
 /** What the period channels do. */
 type CommissionPeriodAction =
-  "list" | "month" | "compute" | "approve" | "pay" | "statement" | "ofStaff";
+  | "list"
+  | "month"
+  | "preview"
+  | "compute"
+  | "approve"
+  | "pay"
+  | "statement"
+  | "ofStaff";
 
 export type {
+  ApproveShownInput,
   CommissionBasis,
   CommissionBasisSource,
   CommissionMonth,
   CommissionPeriodAction,
   CommissionPeriods,
+  CommissionPreview,
   CommissionSource,
   ComputePeriodInput,
   PayPeriodInput,
   PeriodDays,
   PeriodFacts,
   RuleReader,
+  ShownPay,
   StaffCommission,
 };

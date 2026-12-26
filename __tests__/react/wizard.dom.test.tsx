@@ -1,3 +1,4 @@
+import { ReadOnlyProvider } from "@handijitcom/app-kit/react";
 import { toast } from "@handijitcom/ui";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
@@ -13,7 +14,6 @@ import { cells, choose, click, mount, screenEngine } from "../support/screens";
 import type { EngineOptions } from "../support/engine";
 
 const T = COMMISSION_SCREEN_TEXTS.wizard;
-const NEXT = /^(İleri|Devam|Sonraki)/;
 
 const build = (options: EngineOptions = {}) => {
   const engine = screenEngine(options);
@@ -58,64 +58,125 @@ const open = (
   return Object.assign(onClose, { leavePage: unmount });
 };
 
-const toPeople = async (): Promise<void> => {
-  click(NEXT);
-  await screen.findByRole("table", { name: T.people });
+const people = () => screen.findByRole("table", { name: T.people });
+const footer = (): string =>
+  screen.getByRole("button", { name: /onayla|Tamam/i }).closest("footer")
+    ?.textContent ?? "";
+
+/** Sells while the page is open. */
+const sellMore = (engine: ReturnType<typeof build>): void => {
+  engine.sales.push({
+    id: "s99",
+    staffId: engine.ali.id,
+    date: "2026-11-05",
+    amount: 1_000,
+  });
 };
 
-test("the last month is computed, each person's prim is shown with its jobs, and approved", async () => {
+test("one screen: the last month, each person's prim with its jobs, the total and the approval", async () => {
   const engine = build();
   const onOpenPerson = vi.fn();
   const onOpenSource = vi.fn();
-  const onPrint = vi.fn();
-  const onClose = open(engine, { onOpenPerson, onOpenSource, onPrint });
+  const onClose = open(engine, {
+    onOpenPerson,
+    onOpenSource,
+    onPrint: vi.fn(),
+  });
   expect(screen.getByRole("combobox", { name: "Ay" }).textContent).toContain(
     "Kasım 2026"
   );
-  expect(await violationsInBothThemes()).toEqual([]);
-  await toPeople();
+  await people();
+  expect(screen.queryByRole("button", { name: /İleri/ })).toBeNull();
+  expect(screen.getByText(T.monthHint)).toBeTruthy();
+  expect(screen.getByText(T.peopleHint)).toBeTruthy();
   const [ali, veli] = cells(T.people);
   expect(ali?.[0]).toBe("Ali");
   expect(ali?.[1]).toContain("IE1 (10,00 TL), IE2");
   expect(ali?.[1]).toContain("ve 2 iş daha");
   expect(ali?.at(-1)).toBe("70,00 TL");
   expect(veli?.[1]).toBe("v1 (5,00 TL)");
+  expect(screen.getByText("75,00 TL")).toBeTruthy();
+  expect(screen.queryByTestId("commission-running")).toBeNull();
+  // The sentence that says the month will be locked stands beside the button.
+  expect(footer()).toContain(T.approveAccount);
+  // Printed from the approved month only.
+  expect(screen.queryByRole("button", { name: T.print })).toBeNull();
   expect(await violationsInBothThemes()).toEqual([]);
   click("Ali");
   expect(onOpenPerson).toHaveBeenCalledWith(engine.ali.id);
   click("IE1");
   expect(onOpenSource).toHaveBeenCalledWith("IE1");
-  click(NEXT);
-  await screen.findByText(T.approveAccount);
-  expect(screen.getByText("75,00 TL")).toBeTruthy();
-  expect(screen.queryByTestId("commission-running")).toBeNull();
-  click(T.print);
-  expect(onPrint).toHaveBeenCalledWith(engine.periods.list()[0]?.id);
-  expect(await violationsInBothThemes()).toEqual([]);
+  // Looking wrote nothing.
+  expect(engine.calls).toEqual(["commission.period.preview"]);
+  expect(engine.periods.list()).toEqual([]);
   click(T.approve);
   await waitFor(() => {
     expect(onClose).toHaveBeenCalledOnce();
   });
+  expect(engine.calls).toEqual([
+    "commission.period.preview",
+    "commission.period.approve",
+  ]);
   expect(engine.creditsOf(engine.ali.id)).toEqual([["2026-11-30", 7_000]]);
   expect(
     screen.getByText("Kasım 2026 primi onaylandı; her kişinin hesabına geçti.")
   ).toBeTruthy();
 });
 
-test("a final month is shown as it was; nothing is computed or approved again", async () => {
+test("a final month is shown as it was and printed; it is not approved again", async () => {
   const engine = build();
-  engine.approve("2026-11");
-  const onClose = open(engine);
-  await toPeople();
+  const { id } = engine.approve("2026-11");
+  const onPrint = vi.fn();
+  const onClose = open(engine, { onPrint });
+  await people();
   expect(screen.getByText(T.lockedHint)).toBeTruthy();
-  click(NEXT);
-  await screen.findByText(T.lockedAccount);
-  expect(screen.queryByRole("button", { name: T.print })).toBeNull();
+  expect(footer()).toContain(T.lockedAccount);
+  expect(await violationsInBothThemes()).toEqual([]);
+  click(T.print);
+  expect(onPrint).toHaveBeenCalledWith(id);
   click(T.close);
   await waitFor(() => {
     expect(onClose).toHaveBeenCalledOnce();
   });
-  expect(engine.calls).toEqual(["commission.month"]);
+  expect(engine.calls).toEqual(["commission.period.preview"]);
+});
+
+test("a month an earlier version computed and left is approved here", async () => {
+  const engine = build();
+  const { period } = engine.compute("2026-11");
+  sellMore(engine);
+  const onClose = open(engine);
+  await people();
+  expect(cells(T.people)[0]?.at(-1)).toBe("71,00 TL");
+  click(T.approve);
+  await waitFor(() => {
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+  expect(engine.periods.list()).toEqual([
+    expect.objectContaining({ id: period.id, status: "approved" }),
+  ]);
+});
+
+test("while the program is read-only a month is shown, and one that is final can be closed", async () => {
+  const engine = build();
+  engine.approve("2026-10");
+  const onClose = vi.fn();
+  mount(
+    engine,
+    <ReadOnlyProvider
+      notice={{ message: "Program salt okunur.", tooltip: "Salt okunur" }}
+    >
+      <CommissionPeriodWizard onClose={onClose} />
+    </ReadOnlyProvider>
+  );
+  await people();
+  click(T.approve);
+  await choose("Ay", "Ekim 2026");
+  click(await screen.findByText(T.close).then(() => T.close));
+  await waitFor(() => {
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+  expect(engine.calls).not.toContain("commission.period.approve");
 });
 
 test("a month that has not ended says so; what paid nothing is counted by its reason", async () => {
@@ -134,39 +195,87 @@ test("a month that has not ended says so; what paid nothing is counted by its re
     { id: "d2", staffId: ali.id, date: "2026-12-03", amount: 1_000 }
   );
   open(engine, { moduleTexts: { warnings: { no_rule: "Kuralı yok" } } });
+  await people();
+  expect(screen.queryByTestId("commission-running")).toBeNull();
   await choose("Ay", "Aralık 2026");
-  click(NEXT);
-  await screen.findByText(T.empty);
-  expect(screen.getByTestId("commission-warnings").textContent).toContain(
-    "Kuralı yok: 2 kayıt"
-  );
-  click(NEXT);
   expect((await screen.findByTestId("commission-running")).textContent).toBe(
     T.running
   );
+  expect(screen.getByText(T.empty)).toBeTruthy();
+  const warnings = screen.getByTestId("commission-warnings").textContent;
+  expect(warnings).toContain(T.warnings);
+  expect(warnings).toContain("Kuralı yok: 2 kayıt");
 });
 
-test("an earlier compute is computed again under its version; a refusal stays on the step", async () => {
+test("another month's figures are never shown or approved under this one's name", async () => {
   const engine = build();
-  engine.compute("2026-11");
-  engine.fail("commission.period.compute");
-  open(engine);
-  click(NEXT);
-  await screen.findByText(COMMISSION_SCREEN_TEXTS.common.failed);
-  await toPeople();
-  expect(engine.periods.list()).toHaveLength(1);
-  // Someone sold meanwhile: the approval is refused in the module's words.
-  engine.sales.push({
-    id: "s99",
-    staffId: engine.ali.id,
-    date: "2026-11-05",
-    amount: 1_000,
+  const held: (() => void)[] = [];
+  open(engine, {
+    call: async <T,>(channel: string, input?: unknown): Promise<T> => {
+      const answer = await engine.call<T>(channel, input);
+      await new Promise<void>((resolve) => {
+        held.push(resolve);
+      });
+      return answer;
+    },
   });
-  click(NEXT);
-  await screen.findByText(T.approveAccount);
+  await waitFor(() => {
+    expect(held).toHaveLength(1);
+  });
+  await choose("Ay", "Ekim 2026");
+  await waitFor(() => {
+    expect(held).toHaveLength(2);
+  });
+  // November's answer comes after October was chosen, and is dropped.
+  held[0]?.();
   click(T.approve);
-  await screen.findByText(/Kasım 2026 hesaplandıktan sonra/);
-  expect(engine.creditsOf(engine.ali.id)).toEqual([]);
+  await screen.findByText(T.computing);
+  expect(screen.queryByRole("table")).toBeNull();
+  held[1]?.();
+  await screen.findByText(T.empty);
+  expect(engine.calls).not.toContain("commission.period.approve");
+});
+
+test("figures that changed meanwhile are refused, shown anew and approved then", async () => {
+  const engine = build();
+  const onClose = open(engine);
+  await people();
+  sellMore(engine);
+  click(T.approve);
+  const said = await screen.findByText(/Kasım 2026 hesaplandıktan sonra/);
+  expect(said.textContent).toContain(T.renewed);
+  expect(engine.periods.list()).toEqual([]);
+  expect(cells(T.people)[0]?.at(-1)).toBe("71,00 TL");
+  click(T.approve);
+  await waitFor(() => {
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+  expect(engine.creditsOf(engine.ali.id)).toEqual([["2026-11-30", 7_100]]);
+});
+
+test("a month that could not be read is not approved; it is asked for again", async () => {
+  const engine = build();
+  engine.fail("commission.period.preview");
+  open(engine);
+  await screen.findByText(COMMISSION_SCREEN_TEXTS.common.failed);
+  engine.fail("commission.period.preview");
+  click(T.approve);
+  await screen.findByText(T.notComputed);
+  expect(engine.calls).not.toContain("commission.period.approve");
+  click("Yeniden dene");
+  await people();
+});
+
+test("a month approved elsewhere meanwhile is shown as final", async () => {
+  const engine = build();
+  open(engine);
+  await people();
+  sellMore(engine);
+  engine.approve("2026-11");
+  click(T.approve);
+  await screen.findByText(T.lockedAccount);
+  expect(screen.queryByText(new RegExp(T.renewed))).toBeNull();
+  expect(engine.creditsOf(engine.ali.id)).toEqual([["2026-11-30", 7_100]]);
 });
 
 test("it opens on the month it is given; giving up leaves", async () => {
@@ -183,47 +292,25 @@ test("it opens on the month it is given; giving up leaves", async () => {
 
 test("an engine that pays its periods says so; its words replace the package's", async () => {
   const engine = build({ pays: "money" });
-  open(engine, {
-    pays: true,
-    person: "Hekim",
-    jobs: "Seanslar",
-    base: "Tahsilat",
-    texts: { wizard: { approve: "Onayla" } },
-  });
-  await toPeople();
-  expect(
-    screen.getAllByRole("columnheader").map(({ textContent }) => textContent)
-  ).toEqual(["Hekim", "Seanslar", "Tahsilat", "Kesinti", "Prim"]);
-  click(NEXT);
-  await screen.findByText(T.approvePays);
-  click("Onayla");
-  await screen.findByText("Kasım 2026 primi onaylandı.");
-});
-
-test("a compute taken back meanwhile is not approved", async () => {
-  const engine = build();
-  let months = 0;
-  const onClose = open(
+  open(
     engine,
     {
+      pays: true,
+      person: "Hekim",
+      jobs: "Seanslar",
+      base: "Tahsilat",
       now: undefined as never,
-      call: async (channel, input) => {
-        if (channel === "commission.month") {
-          months += 1;
-          if (months === 2) engine.undo.undo();
-        }
-        return engine.call(channel, input);
-      },
+      texts: { wizard: { approve: "Onayla" } },
     },
     "2026-11"
   );
-  click(NEXT);
-  await screen.findByText(T.empty);
-  click(NEXT);
-  await screen.findByText(T.approveAccount);
-  click(T.approve);
-  await screen.findByText(new RegExp(T.notComputed));
-  expect(onClose).not.toHaveBeenCalled();
+  await people();
+  expect(
+    screen.getAllByRole("columnheader").map(({ textContent }) => textContent)
+  ).toEqual(["Hekim", "Seanslar", "Tahsilat", "Kesinti", "Prim"]);
+  expect(footer()).toContain(T.approvePays);
+  click("Onayla");
+  await screen.findByText("Kasım 2026 primi onaylandı.");
 });
 
 test("a paid month is final too", async () => {
@@ -231,8 +318,6 @@ test("a paid month is final too", async () => {
   const { id, version } = engine.approve("2026-11");
   engine.periods.pay({ id, version, paidOn: "2026-12-05", method: "cash" });
   open(engine, { pays: true });
-  await toPeople();
-  click(NEXT);
   await screen.findByText(T.lockedPays);
 });
 
@@ -258,9 +343,7 @@ test.each([
         return engine.call<T>(channel, input);
       },
     });
-    await toPeople();
-    click(NEXT);
-    await screen.findByText(T.approveAccount);
+    await people();
     const idle = settle;
     click(T.approve);
     await waitFor(() => {

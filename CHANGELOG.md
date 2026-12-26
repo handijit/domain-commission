@@ -6,6 +6,29 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-26
+
+### Added
+
+- `commission.period.preview` (`commissionPeriods(…).preview(month)`, `periods.preview`): a month as a compute would make
+  it now, by the same calculation, with nothing written; it answers in a read-only program too.
+- `commission.period.approve` also takes `{ startsOn, endsOn, shown }` (`approveShown`): the period is made, computed and
+  approved in one transaction, refused with nothing written when anyone's pay is not what was shown. The same request
+  again answers the approved period. `{ id, version }` works as before.
+- `COMMISSION_SCREEN_TEXTS.wizard`: `computing` and `renewed`.
+
+### Changed
+
+- `CommissionPeriodWizard` is one screen: the month, the people, the total and the approval. The chosen month is shown at
+  once and written only by "Primi onayla"; the sentence that says the month will be locked stands beside the button.
+  After a refused approval the figures are read again. "Prim dökümünü yazdır" is on an approved month. The name, the
+  props and the test ids are the same. The engine must answer `commission.period.preview` (`commissionPeriodOps` does).
+- Requires `@handijitcom/app-kit` 8.21.
+
+### Fixed
+
+- `CommissionPeriodWizard`: "Tamam" of a final month works while the program is read-only.
+
 ## [1.5.4] - 2026-12-24
 
 ### Changed

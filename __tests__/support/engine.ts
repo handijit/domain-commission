@@ -2,6 +2,7 @@ import { createUndoStack } from "@handijitcom/data/sqlite";
 import { EMPLOYEE_TABLES } from "@handijitcom/domain-employee/sqlite";
 import { createStaffAccount } from "@handijitcom/domain-employee/sqlite";
 import type { StaffMoneyMovement } from "@handijitcom/domain-employee/sqlite";
+import { expect } from "vitest";
 
 import type {
   CommissionPeriods,
@@ -145,15 +146,32 @@ const openEngine = ({
     world.tick();
     return operation(input) as Answer;
   };
-  /** A month computed, as the wizard does. */
+  /** How many rows the file's connection has written since it opened. */
+  const written = (): number =>
+    (
+      world.db.prepare("SELECT total_changes() AS rows").get() as {
+        rows: number;
+      }
+    ).rows;
+  /**
+   * A month computed. Every test that computes one also proves its preview: nothing is written,
+   * and it showed what the compute then stored.
+   */
   const compute = (month: string) => {
     world.tick();
+    const rows = written();
+    const shown = periods.preview(month);
+    expect(written()).toBe(rows);
     const { period, startsOn, endsOn } = periods.month(month);
-    return periods.compute(
+    const result = periods.compute(
       period === null
         ? { startsOn, endsOn }
         : { id: period.id, version: period.version }
     );
+    expect(shown.entries).toEqual(periods.month(month).entries);
+    expect(shown.totalAmount).toBe(result.period.totalAmount);
+    expect(shown.warnings).toEqual(result.warnings);
+    return result;
   };
   /** A month computed and approved. */
   const approve = (month: string) => {
@@ -187,6 +205,7 @@ const openEngine = ({
     tracked,
     ops,
     answer,
+    written,
     compute,
     approve,
     paysOf,

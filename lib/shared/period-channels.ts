@@ -10,6 +10,7 @@ const ACTIONS: Readonly<
 > = Object.freeze({
   list: { name: "period.list", access: "read" },
   month: { name: "month", access: "read" },
+  preview: { name: "period.preview", access: "read" },
   statement: { name: "statement", access: "read" },
   ofStaff: { name: "staff", access: "read" },
   compute: { name: "period.compute", access: "write" },

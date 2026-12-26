@@ -1,6 +1,6 @@
 {
   "name": "@handijitcom/domain-commission",
-  "version": "1.5.4",
+  "version": "1.6.0",
   "description": "Commission and earned pay of Han Dijit desktop programs: pay rules (percentage, per job, hourly, per session, per participant, stage shares, return-job window), tiered sales plans, shares, periods computed from engine facts and rounded once, refunds, carry-over, the period lock, differences, statement and extra payment list, an engine's period operations posting to the staff account, the rule record and React screens.",
   "author": "Ahmet ilhan <ahmetilhan.dev@gmail.com>",
   "license": "MIT",
@@ -106,7 +106,7 @@
     "handijit"
   ],
   "peerDependencies": {
-    "@handijitcom/app-kit": "^8.8.0",
+    "@handijitcom/app-kit": "^8.21.0",
     "@handijitcom/data": "^2.6.1",
     "@handijitcom/date": "^1.0.0",
     "@handijitcom/decimal": "^1.0.0",
