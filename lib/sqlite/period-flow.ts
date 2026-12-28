@@ -334,7 +334,13 @@ const commissionPeriods = (
     ).size;
   };
 
-  const pay: CommissionPeriods["pay"] = ({ id, version, paidOn, method }) => {
+  const pay: CommissionPeriods["pay"] = ({
+    id,
+    version,
+    paidOn,
+    method,
+    accept,
+  }) => {
     if (money === undefined)
       throw new TypeError(
         "commissionPeriods: pay needs money; with the staff account a person is paid from it"
@@ -359,6 +365,7 @@ const commissionPeriods = (
             }),
             sourceType: COMMISSION_STATEMENT,
             sourceId: `${period.id}:${staffId}`,
+            ...(accept === undefined ? {} : { accept }),
           });
       return period;
     });

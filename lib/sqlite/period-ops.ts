@@ -62,6 +62,10 @@ const input = <T>(
     return issues.length > 0 ? { issues } : { value: output as T };
   });
 
+/** Whether a value is the words of the questions said yes to. */
+const isWords = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) && value.every((each) => typeof each === "string");
+
 /** Whether a value is each person's pay as a screen showed it. */
 const isShown = (value: unknown): value is readonly ShownPay[] =>
   Array.isArray(value) &&
@@ -183,6 +187,11 @@ const commissionPeriodOps = (
               method: {
                 isRight: (value) => value === "cash" || value === "transfer",
                 message: texts.periods.invalidMethod,
+              },
+              accept: {
+                isRight: isWords,
+                message: texts.fields.invalidChoice,
+                isOptional: true,
               },
             })),
             write: true,

@@ -5,6 +5,7 @@ import { createStaffAccount } from "@handijitcom/domain-employee/sqlite";
 import type { StaffMoneyMovement } from "@handijitcom/domain-employee/sqlite";
 import { expect } from "vitest";
 
+import { CommissionError } from "../../lib/index";
 import type {
   CommissionPeriods,
   RefundFact,
@@ -21,6 +22,9 @@ import type {
   CommissionPeriodsOptions,
 } from "../../lib/sqlite";
 import { setup } from "./commission";
+
+/** The word a yes to paying from an empty till is given by. */
+const NO_BALANCE = "insufficient_balance";
 
 /** A sold line of the small engine under test: a job's line one person did. */
 type Sale = {
@@ -60,10 +64,17 @@ const openEngine = ({
   const returns: ReturnFact[] = [];
   const refunds: RefundFact[] = [];
   const posted: StaffMoneyMovement[] = [];
-  const till = { isOpen: true };
+  const till = { isOpen: true, isEmpty: false };
   const money = {
     post: (movement: StaffMoneyMovement): string => {
       if (!till.isOpen) throw new Error("the till is closed");
+      // As the treasury refuses: with a question, answered by its word.
+      if (till.isEmpty && movement.accept?.includes(NO_BALANCE) !== true)
+        throw new CommissionError(
+          "Kasada bu kadar para yok. Yine de ödensin mi?",
+          "CONFLICT",
+          { details: { accept: NO_BALANCE } }
+        );
       posted.push(movement);
       return newId();
     },
@@ -149,6 +160,7 @@ const openEngine = ({
     code: string;
     message: string;
     fields: { field: string; message: string }[];
+    details: { readonly accept?: string };
   };
   const answer = (channel: string, input?: unknown): Answer => {
     const operation = ops[channel];
@@ -225,5 +237,5 @@ const openEngine = ({
 
 type Engine = ReturnType<typeof openEngine>;
 
-export { openEngine };
+export { NO_BALANCE, openEngine };
 export type { Engine, EngineOptions, Sale };

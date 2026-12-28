@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { COMMISSION_TEXTS, commissionPeriodOperations } from "../../lib/index";
 import type { CommissionMonth, ComputeResult, Period } from "../../lib/index";
 import { commissionPeriodOps } from "../../lib/sqlite";
-import { openEngine } from "../support/engine";
+import { NO_BALANCE, openEngine } from "../support/engine";
 
 const NOVEMBER = { startsOn: "2026-11-01", endsOn: "2026-11-30" };
 
@@ -98,7 +98,7 @@ describe("the period channels", () => {
   });
 
   test("a payment, when the engine pays", () => {
-    const { value, posted, refused } = build({ pays: "money" });
+    const { value, posted, refused, till } = build({ pays: "money" });
     const { period } = value<ComputeResult>(
       "commission.period.compute",
       NOVEMBER
@@ -108,7 +108,14 @@ describe("the period channels", () => {
     expect(
       refused("commission.period.pay", { ...payment, method: "card" })
     ).toEqual({ code: "INVALID", fields: ["method"] });
-    value("commission.period.pay", payment);
+    for (const accept of ["yes", [1]])
+      expect(
+        refused("commission.period.pay", { ...payment, accept }).fields
+      ).toEqual(["accept"]);
+    till.isEmpty = true;
+    expect(refused("commission.period.pay", payment).code).toBe("CONFLICT");
+    expect(posted).toEqual([]);
+    value("commission.period.pay", { ...payment, accept: [NO_BALANCE] });
     expect(posted).toHaveLength(1);
     expect(refused("commission.period.pay", payment).code).toBe(
       "PERIOD_LOCKED"

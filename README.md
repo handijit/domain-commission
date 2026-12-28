@@ -40,8 +40,8 @@ plugs in as it is: its **monthly periods** with their channels, the **rule recor
 
 - Node.js 24 or later (`node:sqlite`), or Electron's utility process.
 - Peers: `@handijitcom/data` ^2.6.1, `@handijitcom/decimal` ^1, `@handijitcom/date` ^1,
-  `@handijitcom/tr` ^1.1, `@handijitcom/app-kit` ^7 or ^8, `@handijitcom/engine-kit` ^2.1,
-  `@handijitcom/domain-employee` ^1.5 and `@handijitcom/domain-party` ^1.1; for `/react`,
+  `@handijitcom/tr` ^1.1, `@handijitcom/app-kit` ^8.31.1, `@handijitcom/engine-kit` ^2.1,
+  `@handijitcom/domain-employee` ^1.10 and `@handijitcom/domain-party` ^1.1; for `/react`,
   `@handijitcom/ui` ^4.16 and `react` ^19 (optional); for the döküm, `@handijitcom/doc-template` ^1 and
   `@handijitcom/document-theme` ^1.2 (optional, types only). A staff member is `domain-employee`'s `employee_staff` and a
   customer `domain-party`'s `party_contact`, both by foreign key: their migrations run first.
@@ -261,17 +261,17 @@ const periods = commissionPeriods(data, commission, {
 const ops = commissionPeriodOps(world, periods);
 ```
 
-| Method                                      | What                                                                                     |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `list()`                                    | the rule periods, newest first                                                           |
-| `month("2026-12")`                          | the month's period, if any, each person's pay and sources, and whether the month is over |
-| `preview("2026-12")`                        | the month as a compute would make it now, with its warnings; nothing is written          |
-| `compute({ id, version })`                  | computes the period again; `{ startsOn, endsOn, label? }` makes it first                 |
-| `approve(id, version)`                      | makes a computed period final                                                            |
-| `approveShown({ startsOn, endsOn, shown })` | makes, computes and approves the days' period in one transaction                         |
-| `reopen(id, version)`                       | takes the approval of a period not paid yet back                                         |
-| `pay({ id, version, paidOn, method })`      | pays an approved period, once (with `money`)                                             |
-| `statement`, `basis`, `ofStaff`             | the lines, each person's part by source, and a person's last twelve periods              |
+| Method                                          | What                                                                                     |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `list()`                                        | the rule periods, newest first                                                           |
+| `month("2026-12")`                              | the month's period, if any, each person's pay and sources, and whether the month is over |
+| `preview("2026-12")`                            | the month as a compute would make it now, with its warnings; nothing is written          |
+| `compute({ id, version })`                      | computes the period again; `{ startsOn, endsOn, label? }` makes it first                 |
+| `approve(id, version)`                          | makes a computed period final                                                            |
+| `approveShown({ startsOn, endsOn, shown })`     | makes, computes and approves the days' period in one transaction                         |
+| `reopen(id, version)`                           | takes the approval of a period not paid yet back                                         |
+| `pay({ id, version, paidOn, method, accept? })` | pays an approved period, once (with `money`); `accept` answers the till's question       |
+| `statement`, `basis`, `ofStaff`                 | the lines, each person's part by source, and a person's last twelve periods              |
 
 - **A source is paid once.** A fact whose source (for a per-job rule, its job) an approved period
   already paid is left out with the warning `already_paid`; after a full refund it may be paid

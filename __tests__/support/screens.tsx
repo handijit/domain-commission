@@ -38,6 +38,7 @@ const screenEngine = (options: EngineOptions = {}) => {
     if (!answer.ok)
       throw new CommissionError(answer.message, answer.code as never, {
         fields: answer.fields,
+        details: answer.details,
       });
     return structuredClone(answer.value) as T;
   };

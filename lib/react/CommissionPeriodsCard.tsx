@@ -1,4 +1,8 @@
-import { Reference, TableCard } from "@handijitcom/app-kit/react";
+import {
+  Reference,
+  TableCard,
+  useAcceptQuestion,
+} from "@handijitcom/app-kit/react";
 import type { PayPeriodInput, Period } from "@handijitcom/domain-commission";
 import {
   Button,
@@ -35,6 +39,7 @@ const PayDialog = ({
 }): ReactElement => {
   const { call, channels, texts, say, today } = useCommissionScreens();
   const t = texts.periods;
+  const write = useAcceptQuestion();
   const [method, setMethod] = useState<Method>("transfer");
   const [paidOn, setPaidOn] = useState(today);
   const [error, setError] = useState<string | null>(null);
@@ -43,12 +48,20 @@ const PayDialog = ({
     setSaving(true);
     setError(null);
     try {
-      await call(channels.pay, {
-        id: period.id,
-        version: period.version,
-        paidOn,
-        method,
-      });
+      // A till without the money asks; "Düzelt" answers null and leaves the form as it is.
+      const paid = await write((yes) =>
+        call<Period>(channels.pay, {
+          id: period.id,
+          version: period.version,
+          paidOn,
+          method,
+          ...yes,
+        })
+      );
+      if (paid === null) {
+        setSaving(false);
+        return;
+      }
       toast.success(say(t.paid, { month: period.label }));
       onSettled();
     } catch (cause) {

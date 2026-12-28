@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { statementDocumentData } from "../../lib/index";
 import { commissionPeriods } from "../../lib/sqlite";
 import { MISSING } from "../support/commission";
-import { openEngine } from "../support/engine";
+import { NO_BALANCE, openEngine } from "../support/engine";
 import type { Engine } from "../support/engine";
 import { refusal } from "../support/refusal";
 
@@ -723,6 +723,37 @@ describe("an engine that pays its periods itself", () => {
       status: "approved",
       version: approved.version,
     });
+  });
+
+  test("a till without the money refuses with a question; the yes goes with every movement", () => {
+    const { approve, periods, posted, till, veli, sales } = build();
+    sales.push({
+      id: "s3",
+      staffId: veli.id,
+      date: "2026-11-04",
+      amount: 2_000,
+    });
+    const { id, version } = approve("2026-11");
+    const payment = {
+      id,
+      version,
+      paidOn: "2026-12-05",
+      method: "cash",
+    } as const;
+    till.isEmpty = true;
+    expect(() => periods.pay(payment)).toThrow("Yine de ödensin mi?");
+    expect(posted).toEqual([]);
+    expect(periods.month("2026-11").period).toMatchObject({
+      status: "approved",
+      version,
+    });
+    expect(periods.pay({ ...payment, accept: [NO_BALANCE] }).status).toBe(
+      "paid"
+    );
+    expect(posted.map(({ accept }) => accept)).toEqual([
+      [NO_BALANCE],
+      [NO_BALANCE],
+    ]);
   });
 
   test("a period is paid one way, and only by an engine that has one", () => {

@@ -110,6 +110,8 @@ type PayPeriodInput = {
   readonly version: number;
   readonly paidOn: string;
   readonly method: PaymentMethod;
+  /** The questions the user said yes to (`details.accept` of a refusal); left out when none was. */
+  readonly accept?: readonly string[];
 };
 
 /** An engine's periods (`commissionPeriods`). */
@@ -144,7 +146,10 @@ type CommissionPeriods = {
    * (`commissionPaidOut`).
    */
   readonly reopen: (id: string, version: number) => Period;
-  /** Pays an approved period's people through `money` and marks it paid, once. */
+  /**
+   * Pays an approved period's people through `money` and marks it paid, once. A till without the
+   * money refuses with a question; `accept` carries the yes to every movement.
+   */
   readonly pay: (input: PayPeriodInput) => Period;
   readonly statement: (id: string, staffId?: string) => Statement;
   /** Each person's part of a period and its sources. */

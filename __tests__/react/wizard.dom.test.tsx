@@ -82,9 +82,9 @@ test("one screen: the last month, each person's prim with its jobs, the total an
     onOpenSource,
     onPrint: vi.fn(),
   });
-  expect(screen.getByRole("combobox", { name: "Ay" }).textContent).toContain(
-    "Kasım 2026"
-  );
+  expect(
+    screen.getByRole<HTMLInputElement>("combobox", { name: "Ay" }).value
+  ).toBe("Kasım 2026");
   await people();
   expect(screen.queryByRole("button", { name: /İleri/ })).toBeNull();
   expect(screen.getByText(T.monthHint)).toBeTruthy();
@@ -309,9 +309,9 @@ test("a month approved elsewhere meanwhile is shown as final", async () => {
 test("it opens on the month it is given; giving up leaves", async () => {
   const engine = build();
   const onClose = open(engine, {}, "2026-10");
-  expect(screen.getByRole("combobox", { name: "Ay" }).textContent).toContain(
-    "Ekim 2026"
-  );
+  expect(
+    screen.getByRole<HTMLInputElement>("combobox", { name: "Ay" }).value
+  ).toBe("Ekim 2026");
   click("Vazgeç");
   await waitFor(() => {
     expect(onClose).toHaveBeenCalled();

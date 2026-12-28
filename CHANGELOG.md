@@ -6,6 +6,17 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A period is paid from a till that has not the money, once the user says so: `periods.pay` and the channel
+  `commission.period.pay` take `accept`, the words of the questions said yes to, and give it to every movement
+  (`StaffMoneyMovement.accept`). `CommissionPeriodsCard`'s payment asks the treasury's question with "Düzelt" and
+  "Evet, yine de" instead of stopping at the refusal.
+
+### Changed
+
+- Requires `@handijitcom/app-kit` 8.31.1 and `@handijitcom/domain-employee` 1.10.0.
+
 ## [1.7.0] - 2026-12-28
 
 ### Added

@@ -9,6 +9,7 @@ import {
 } from "../../lib/react";
 import { violationsInBothThemes } from "../support/dom";
 import { cells, click, mount, screenEngine } from "../support/screens";
+import { NO_BALANCE } from "../support/engine";
 import type { EngineOptions } from "../support/engine";
 
 const T = COMMISSION_SCREEN_TEXTS;
@@ -171,6 +172,30 @@ test("an approved period is paid from the list, once", async () => {
   ]);
   await screen.findByText(T.states.paid);
   expect(screen.queryByRole("button", { name: T.periods.pay })).toBeNull();
+});
+
+test("a till without the money asks: Düzelt pays nothing, Evet, yine de pays", async () => {
+  const engine = build({ pays: "money" });
+  engine.approve("2026-11");
+  engine.till.isEmpty = true;
+  mount(engine, <CommissionPeriodsCard />, { pays: true });
+  fireEvent.click(await screen.findByRole("button", { name: T.periods.pay }));
+  click(T.periods.paySubmit);
+  fireEvent.click(await screen.findByRole("button", { name: "Düzelt" }));
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: "Düzelt" })).toBeNull();
+  });
+  expect(engine.posted).toEqual([]);
+  // The form is as it was, without an error, and may be sent again.
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(
+    await screen.findByRole("button", { name: T.periods.paySubmit })
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Evet, yine de" }));
+  await screen.findByText("Kasım 2026 primi ödendi.");
+  expect(engine.posted).toMatchObject([
+    { amount: 1_000, accept: [NO_BALANCE] },
+  ]);
 });
 
 test("a payment given up, no periods yet, and a list that could not be read", async () => {
