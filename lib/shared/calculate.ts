@@ -349,8 +349,10 @@ const refundLines = (
   return written;
 };
 
-/** The lines of a rule period. */
-const calculateRuleLines = (input: RuleCalculationInput): CalculationResult => {
+/** What the work itself earns by the rules, before refunds and return jobs take back. */
+const calculateBaseLines = (
+  input: Pick<RuleCalculationInput, "rules" | "facts">
+): CalculationResult => {
   const pending: Pending[] = [];
   const warnings: ComputeWarning[] = [];
   const jobs = new Map<string, JobGroup>();
@@ -541,7 +543,12 @@ const calculateRuleLines = (input: RuleCalculationInput): CalculationResult => {
     });
   }
 
-  const lines = settleByStaff(pending);
+  return { lines: settleByStaff(pending), warnings };
+};
+
+/** The lines of a rule period. */
+const calculateRuleLines = (input: RuleCalculationInput): CalculationResult => {
+  const { lines, warnings } = calculateBaseLines(input);
   if (input.refunds !== undefined)
     lines.push(...refundLines(input.refunds, lines));
 
@@ -1061,6 +1068,7 @@ const tierProgress = (
 };
 
 export {
+  calculateBaseLines,
   calculatePlanLines,
   calculateRuleLines,
   carryOutLines,

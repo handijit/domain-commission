@@ -17,7 +17,13 @@ const COMMISSION_TEXTS = {
     periodOverlaps:
       "Bu tarihler {label} dönemiyle çakışıyor; bir tarih yalnız bir dönemde olur.",
     periodLocked:
-      "{label} dönemi onaylı; satırları değişmez. Düzeltme sonraki döneme fark satırı olarak yazılır.",
+      "{label} dönemi onaylı; onaylıyken satırları değişmez. Ödenmediyse onayı geri alın; ödendiyse düzeltmeyi sonraki döneme fark satırı olarak yazın.",
+    periodPaid:
+      "{label} primi ödendi; onayı geri alınamaz. Düzeltmeyi sonraki döneme fark satırı olarak yazın.",
+    periodCarriedOn:
+      "{label} döneminden sonraki {next} dönemi buna dayanarak onaylandı. Önce {next} döneminin onayını geri alın.",
+    commissionPaidOut:
+      "{label} primi {name} adlı kişiye ödenmiş; onay geri alınırsa kişi borçlu kalır. Önce o ödemeyi geri alın.",
     periodNotComputed: "{label} dönemi önce hesaplanmalı.",
     periodStatus:
       "{label} dönemi bu işlem için uygun durumda değil ({status}).",

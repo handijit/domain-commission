@@ -3,6 +3,7 @@ import type { DataContext } from "@handijitcom/data/sqlite";
 import type { StaffAccount } from "@handijitcom/domain-employee";
 import type { StaffMoneyPort } from "@handijitcom/domain-employee/sqlite";
 import {
+  calculateBaseLines,
   COMMISSION_TEXTS,
   commissionError,
   monthDays,
@@ -37,6 +38,15 @@ const COMMISSION_STATEMENT = "commission.statement";
 /** The periods a person's page looks back over. */
 const STAFF_PERIODS = 12;
 
+/** What the periods use of the staff account; `reopen` needs all of it. */
+type CommissionAccount = Pick<StaffAccount, "postCommission"> & {
+  readonly person?: StaffAccount["person"];
+  /** Takes a period's pay off the accounts (`@handijitcom/domain-employee` after 1.8.1). */
+  readonly unpostCommission?: (period: {
+    readonly periodId: string;
+  }) => unknown;
+};
+
 /** What an engine gives its periods. */
 type CommissionPeriodsOptions = {
   /**
@@ -48,7 +58,7 @@ type CommissionPeriodsOptions = {
   /** A line's source in the user's words; none for a line that has none (a carry). */
   readonly sourceOf?: (line: Line) => CommissionSource | null;
   /** The staff account (`createStaffAccount`): an approved period posts each person's pay to it. */
-  readonly account?: Pick<StaffAccount, "postCommission">;
+  readonly account?: CommissionAccount;
   /** The till and the bank, for an engine that pays its periods itself; never with `account`. */
   readonly money?: Pick<StaffMoneyPort, "post">;
   /** The company's time zone, where today is taken. Default `Europe/Istanbul`. */
@@ -81,7 +91,7 @@ const isSettled = (period: Period): boolean =>
 
 /**
  * An engine's commission periods over the service: computed from the facts the engine gathers,
- * made final once and then never changed, posted to the staff account or paid from the till.
+ * made final and then changed only once the approval is taken back, posted to the staff account or paid from the till.
  */
 const commissionPeriods = (
   context: DataContext,
@@ -153,7 +163,11 @@ const commissionPeriods = (
   /** What the days are computed from, and what of it an approved period already paid. */
   const work = (
     days: PeriodDays
-  ): { input: ComputeInput; paidBefore: ComputeWarning[] } => {
+  ): {
+    input: ComputeInput;
+    due: readonly WorkFact[];
+    paidBefore: ComputeWarning[];
+  } => {
     const active = service.rules.list({ active: true });
     const ruleOf = (fact: WorkFact): Rule | undefined => pickRule(active, fact);
     const { facts, returns, refunds } = gather(
@@ -191,6 +205,7 @@ const commissionPeriods = (
         ...(returns === undefined ? {} : { returns }),
         ...(refunds === undefined ? {} : { refunds }),
       },
+      due,
       paidBefore,
     };
   };
@@ -259,6 +274,65 @@ const commissionPeriods = (
         return known;
       return settle(run(known ?? open(days)).period, shown);
     });
+
+  /** The first month whose end counts the period's pay: this one, or the period's when later. */
+  const accountMonth = ({ endsOn }: Period): string =>
+    [endsOn, todayIso(context.now(), timeZone)]
+      .sort()
+      .slice(-1)
+      .join("")
+      .slice(0, 7);
+
+  /** Takes a period's pay off the accounts, unless someone paid it would be left owing. */
+  const unpost = (period: Period): void => {
+    if (account === undefined) return;
+    const { person, unpostCommission } = account;
+    if (person === undefined || unpostCommission === undefined)
+      throw new TypeError(
+        "commissionPeriods: reopen needs the account's person and unpostCommission"
+      );
+    const month = accountMonth(period);
+    const owed = (staffId: string): number =>
+      person(staffId, month).figures.remaining;
+    const before = service.statement
+      .get(period.id)
+      .entries.filter(({ payableAmount }) => payableAmount > 0)
+      .map(({ staffId, name }) => ({ staffId, name, was: owed(staffId) }));
+    unpostCommission({ periodId: period.id });
+    for (const { staffId, name, was } of before)
+      if (was >= 0 && owed(staffId) < 0)
+        throw commissionError(texts, "commissionPaidOut", {
+          label: period.label,
+          name,
+        });
+  };
+
+  const reopen: CommissionPeriods["reopen"] = (id, version) =>
+    context.transaction(() => {
+      required(id);
+      const period = service.periods.reopen(id, version);
+      unpost(period);
+      return period;
+    });
+
+  /** How much work of a final period would earn something and is in no approved period. */
+  const leftOutOf = (period: Period): number => {
+    const counted = new Set(
+      service.lines
+        .list({ periodId: period.id })
+        .map((line) => `${String(line.sourceType)}|${String(line.sourceId)}`)
+    );
+    const { lines } = calculateBaseLines({
+      rules: service.rules.list({ active: true }),
+      facts: work(period).due,
+    });
+    return new Set(
+      lines
+        .filter(({ amount }) => amount > 0)
+        .map((line) => `${String(line.sourceType)}|${String(line.sourceId)}`)
+        .filter((key) => !counted.has(key))
+    ).size;
+  };
 
   const pay: CommissionPeriods["pay"] = ({ id, version, paidOn, method }) => {
     if (money === undefined)
@@ -342,12 +416,14 @@ const commissionPeriods = (
 
   const monthOf = (month: string) => {
     const days = monthDays(month);
+    const period = ofDays(days);
     return {
       month,
       ...days,
       label: periodLabel(days),
       isOver: todayIso(context.now(), timeZone) > days.endsOn,
-      period: ofDays(days),
+      period,
+      leftOut: period !== null && isFinal(period) ? leftOutOf(period) : 0,
     };
   };
 
@@ -387,6 +463,7 @@ const commissionPeriods = (
     compute,
     approve,
     approveShown,
+    reopen,
     pay,
     statement,
     basis,
@@ -409,4 +486,4 @@ const commissionPeriods = (
 };
 
 export { commissionPeriods };
-export type { CommissionPeriodsOptions };
+export type { CommissionAccount, CommissionPeriodsOptions };

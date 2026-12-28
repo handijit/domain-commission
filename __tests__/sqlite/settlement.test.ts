@@ -361,6 +361,26 @@ describe("disputes", () => {
 });
 
 describe("the extra payment list", () => {
+  test("goes with an approval taken back, unless it was exported", () => {
+    const { service, november } = world();
+    const approve = (version: number) =>
+      service.periods.approve(november.id, version);
+    const first = approve(november.version);
+    service.payouts.prepare(first.id);
+    const back = service.periods.reopen(first.id, first.version);
+    expect(service.payouts.list({ periodId: first.id })).toEqual([]);
+    const second = approve(back.version);
+    const [row] = service.payouts.prepare(second.id);
+    service.payouts.markExported([row?.id as string], "BORDRO");
+    expect(
+      refusal(() => service.periods.reopen(second.id, second.version)).details
+        ?.reason
+    ).toBe("payoutExported");
+    // Nothing was written: the whole list is still there.
+    expect(service.payouts.list({ periodId: second.id })).toHaveLength(2);
+    expect(service.periods.get(second.id)?.status).toBe("approved");
+  });
+
   test("rows of an approved period, made once, exported once", () => {
     const { service, ali, zeki, november, events } = world();
     expect(

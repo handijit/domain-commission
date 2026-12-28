@@ -48,6 +48,7 @@ describe("period channels", () => {
       "commission.staff": "read",
       "commission.period.compute": "write",
       "commission.period.approve": "write",
+      "commission.period.reopen": "write",
     });
     expect(
       commissionPeriodOperations("prim", { pay: true })["prim.period.pay"]

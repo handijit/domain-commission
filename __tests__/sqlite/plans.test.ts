@@ -379,6 +379,38 @@ describe("a plan period", () => {
     ).toEqual([]);
   });
 
+  test("an approval is not taken back under a later approved period of the plan", () => {
+    const { service, a, sale, period, events } = world();
+    const approved = (startsOn: string, endsOn: string, sales: SalesFact[]) => {
+      const made = period(startsOn, endsOn);
+      const { period: item } = service.periods.compute(made.id, made.version, {
+        sales,
+      });
+      return service.periods.approve(item.id, item.version);
+    };
+    const october = approved("2026-10-01", "2026-10-31", [
+      sale({ staffId: a.id, date: "2026-10-10" }),
+    ]);
+    const november = approved("2026-11-01", "2026-11-30", []);
+    expect(
+      refusal(() => service.periods.reopen(october.id, october.version))
+    ).toMatchObject({
+      code: "BLOCKED",
+      details: { reason: "periodCarriedOn" },
+      message:
+        "2026-10 döneminden sonraki 2026-11 dönemi buna dayanarak onaylandı. Önce 2026-11 döneminin onayını geri alın.",
+    });
+    const reopened = service.periods.reopen(november.id, november.version);
+    expect(reopened).toMatchObject({ status: "computed", approvedAt: null });
+    expect(events.at(-1)).toEqual({
+      type: "commission.period.reopened",
+      period: reopened,
+    });
+    expect(service.periods.reopen(october.id, october.version).status).toBe(
+      "computed"
+    );
+  });
+
   test("an undecided dispute stops a recompute and a removal of the period", () => {
     const { service, a, sale, period } = world();
     const november = period("2026-11-01", "2026-11-30");

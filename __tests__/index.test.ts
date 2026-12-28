@@ -39,6 +39,7 @@ describe("entries", () => {
       "RULE_METHODS",
       "TIER_MODES",
       "asCommissionClient",
+      "calculateBaseLines",
       "calculatePlanLines",
       "calculateRuleLines",
       "carryOutLines",

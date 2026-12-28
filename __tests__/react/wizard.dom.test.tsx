@@ -389,3 +389,51 @@ test.each([
     expect(onClose).not.toHaveBeenCalled();
   }
 );
+
+test("work done after the approval is told; the approval is taken back and given again", async () => {
+  const engine = build();
+  engine.approve("2026-11");
+  sellMore(engine);
+  open(engine);
+  await people();
+  expect(screen.getByTestId("commission-left-out").textContent).toContain(
+    "1 iş bu ayın primine girmedi"
+  );
+  expect(await violationsInBothThemes()).toEqual([]);
+  click(T.reopen);
+  await screen.findByText(
+    "Kasım 2026 priminin onayı geri alındı; tutarları denetleyip yeniden onaylayın."
+  );
+  await screen.findByRole("button", { name: T.approve });
+  expect(screen.queryByTestId("commission-left-out")).toBeNull();
+  expect(screen.queryByRole("button", { name: T.reopen })).toBeNull();
+  expect(cells(T.people)[0]?.at(-1)).toBe("71,00 TL");
+  expect(engine.creditsOf(engine.ali.id)).toEqual([]);
+});
+
+test("an approval that cannot be taken back says why and stays", async () => {
+  const engine = build();
+  engine.approve("2026-11");
+  open(engine);
+  await people();
+  engine.fail(
+    "commission.period.reopen",
+    new CommissionError("Prim ödenmiş.", "BLOCKED")
+  );
+  click(T.reopen);
+  await screen.findByText("Prim ödenmiş.");
+  expect(screen.getByText(T.lockedHint)).toBeTruthy();
+});
+
+test("a paid month tells what it left out; its approval stays", async () => {
+  const engine = build({ pays: "money" });
+  const { id, version } = engine.approve("2026-11");
+  engine.periods.pay({ id, version, paidOn: "2026-12-05", method: "cash" });
+  sellMore(engine);
+  open(engine, { pays: true });
+  await people();
+  expect(screen.getByTestId("commission-left-out").textContent).toContain(
+    "onay geri alınamaz"
+  );
+  expect(screen.queryByRole("button", { name: T.reopen })).toBeNull();
+});

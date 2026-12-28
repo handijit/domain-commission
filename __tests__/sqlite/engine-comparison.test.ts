@@ -115,6 +115,7 @@ const openSide = (isNew: boolean) => {
 /** What the package answers over the engine's, taken off before the two are compared. */
 const ADDED = new Set([
   "isOver",
+  "leftOut",
   "basis",
   "min_participants",
   "floor_amount",

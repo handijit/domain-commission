@@ -1,3 +1,4 @@
+import { newId } from "@handijitcom/data";
 import { createUndoStack } from "@handijitcom/data/sqlite";
 import { EMPLOYEE_TABLES } from "@handijitcom/domain-employee/sqlite";
 import { createStaffAccount } from "@handijitcom/domain-employee/sqlite";
@@ -64,14 +65,23 @@ const openEngine = ({
     post: (movement: StaffMoneyMovement): string => {
       if (!till.isOpen) throw new Error("the till is closed");
       posted.push(movement);
-      return `m${String(posted.length)}`;
+      return newId();
     },
     reverse: (): void => undefined,
   };
-  const account = createStaffAccount(data, employee, {
-    money,
-    contacts: party.contacts,
-  });
+  const account = {
+    ...createStaffAccount(data, employee, { money, contacts: party.contacts }),
+    // As the staff account of the next domain-employee does it.
+    unpostCommission: ({ periodId }: { readonly periodId: string }): void => {
+      for (const { staffId } of service.statement.get(periodId).entries)
+        for (const { id, version, sourceId } of employee.ledger.entries({
+          staffId,
+          limit: 100,
+        }).rows)
+          if (sourceId === `${periodId}:${staffId}`)
+            employee.ledger.remove(id, version);
+    },
+  };
   const inside = <T extends { date: string }>(
     list: readonly T[],
     days: { startsOn: string; endsOn: string }

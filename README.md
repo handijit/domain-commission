@@ -129,16 +129,16 @@ the day a staff member left). Every write runs in the context's transaction; a r
 it read; a plan's new revision and a period's hand-written line move the plan's or the period's
 version.
 
-| Group       | Methods                                                                                                   |
-| ----------- | --------------------------------------------------------------------------------------------------------- |
-| `rules`     | `save`, `get`, `list`, `remove`                                                                           |
-| `plans`     | `save`, `get`, `list`, `remove`, `saveRevision`, `revision`, `revisionOn`                                 |
-| `shares`    | `save`, `list`, `remove`                                                                                  |
-| `periods`   | `create`, `get`, `list`, `preview`, `remove`, `compute`, `submit`, `approve`, `returnToDraft`, `markPaid` |
-| `lines`     | `list`, `addAdjustment`, `removeAdjustment`                                                               |
-| `statement` | `get`                                                                                                     |
-| `disputes`  | `open`, `get`, `list`, `startReview`, `decide`                                                            |
-| `payouts`   | `prepare`, `list`, `markExported`                                                                         |
+| Group       | Methods                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| `rules`     | `save`, `get`, `list`, `remove`                                                                                     |
+| `plans`     | `save`, `get`, `list`, `remove`, `saveRevision`, `revision`, `revisionOn`                                           |
+| `shares`    | `save`, `list`, `remove`                                                                                            |
+| `periods`   | `create`, `get`, `list`, `preview`, `remove`, `compute`, `submit`, `approve`, `returnToDraft`, `reopen`, `markPaid` |
+| `lines`     | `list`, `addAdjustment`, `removeAdjustment`                                                                         |
+| `statement` | `get`                                                                                                               |
+| `disputes`  | `open`, `get`, `list`, `startReview`, `decide`                                                                      |
+| `payouts`   | `prepare`, `list`, `markExported`                                                                                   |
 
 ### Rules (rule periods)
 
@@ -198,7 +198,7 @@ is neither computed again nor removed (`periodHasDisputes`) and the disputed han
 is not removed (`lineHasDispute`).
 
 Statuses: `open` → `computed` → (`submit` → `in_approval` → `approve(step)` in order) →
-`approved` (locked: lines never change; `returnToDraft` only before the last approval) → `paid`
+`approved` (locked; `returnToDraft` only before the last approval, `reopen` after it) → `paid`
 (`markPaid`). A period without steps is approved from `computed`. A correction after approval is
 `lines.addAdjustment` in an open period, naming the period it corrects (M14 H3).
 
@@ -269,6 +269,7 @@ const ops = commissionPeriodOps(world, periods);
 | `compute({ id, version })`                  | computes the period again; `{ startsOn, endsOn, label? }` makes it first                 |
 | `approve(id, version)`                      | makes a computed period final                                                            |
 | `approveShown({ startsOn, endsOn, shown })` | makes, computes and approves the days' period in one transaction                         |
+| `reopen(id, version)`                       | takes the approval of a period not paid yet back                                         |
 | `pay({ id, version, paidOn, method })`      | pays an approved period, once (with `money`)                                             |
 | `statement`, `basis`, `ofStaff`             | the lines, each person's part by source, and a person's last twelve periods              |
 
@@ -284,8 +285,13 @@ const ops = commissionPeriodOps(world, periods);
   each person's pay to their staff account and it is paid from there. With `money` (the same port
   as the staff account's) the engine pays the period itself: one movement a person, marked paid in
   the same transaction. Both together are a `TypeError`; with neither the period is only final.
-- **Undo.** A compute is one undo step. The approval and the payment are not undone: a later
-  correction is a refund or a difference in the next period.
+- **Undo.** A compute is one undo step. An approval is taken back with `reopen` (channel
+  `commission.period.reopen`): the period is `computed` again and each person's pay leaves their
+  account. It is refused when the period is paid (`periodPaid`), a later approved period builds on
+  it (`periodCarriedOn`), or someone was paid it and would be left owing (`commissionPaidOut`). A
+  payment is not undone: the correction is a refund or a difference in the next period.
+- **Work done after the approval** is counted by the month's `leftOut`; `reopen` and a new approval
+  take it in.
 
 `commissionPeriodOps(world, periods, { module?, channel?, pay?, texts? })` serves them on the
 channels `commissionPeriodChannels(prefix)` names (`commission.period.compute`,
@@ -320,7 +326,8 @@ record's own fields.
 - `CommissionPeriodWizard`: "Ayın primini hesapla", one screen: the month, each person's prim with
   its sources, the total and the approval. It opens on the last month that ended, or on `month`,
   and shows a month as soon as it is chosen; only the approval writes. An approved month is shown
-  as it was, with "Prim dökümünü yazdır".
+  as it was, with "Prim dökümünü yazdır", how much work it left out and, until it is paid, "Onayı
+  geri al".
 - `CommissionPeriodsCard`: the periods with their state; with the provider's `pays`, "Öde".
 - `CommissionTab`: a person's Prim tab, source by source.
 

@@ -629,6 +629,7 @@ type PayoutQuery = { periodId?: string; exported?: boolean };
 type CommissionEvent =
   | { type: "commission.period.computed"; period: Period; lines: number }
   | { type: "commission.period.approved"; period: Period }
+  | { type: "commission.period.reopened"; period: Period }
   | { type: "commission.period.paid"; period: Period }
   | { type: "commission.dispute.decided"; dispute: Dispute }
   | { type: "commission.payouts.exported"; payments: ExtraPayment[] };

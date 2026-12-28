@@ -46,6 +46,7 @@ const COMMISSION_API_METHODS: readonly CommissionMethod[] = [
   "periods.submit",
   "periods.approve",
   "periods.returnToDraft",
+  "periods.reopen",
   "periods.markPaid",
   "lines.addAdjustment",
   "lines.removeAdjustment",

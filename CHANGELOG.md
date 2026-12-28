@@ -6,6 +6,16 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An approval is taken back while the prim is not paid: `periods.reopen(id, version)`, `commissionPeriods(...).reopen`
+  and the channel `commission.period.reopen`; "Onayı geri al" on `CommissionPeriodWizard`. Each person's pay leaves
+  their staff account. Refused with `periodPaid`, `periodCarriedOn`, `commissionPaidOut` or `payoutExported`. The
+  staff account's `unpostCommission` comes with the `@handijitcom/domain-employee` release after 1.8.1.
+- `CommissionMonth.leftOut`: how much work was done after a month's approval and is in no approved period; the wizard
+  says so and how to take it in.
+- Event `commission.period.reopened`; `calculateBaseLines`, what the work earns before refunds and return jobs.
+
 ## [1.6.2] - 2026-12-26
 
 ### Fixed

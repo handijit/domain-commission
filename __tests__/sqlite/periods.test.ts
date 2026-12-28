@@ -253,7 +253,7 @@ describe("S15: prim periods across months", () => {
         })
       ).message
     ).toBe(
-      "Aralık 2026 dönemi onaylı; satırları değişmez. Düzeltme sonraki döneme fark satırı olarak yazılır."
+      "Aralık 2026 dönemi onaylı; onaylıyken satırları değişmez. Ödenmediyse onayı geri alın; ödendiyse düzeltmeyi sonraki döneme fark satırı olarak yazın."
     );
     expect(
       refusal(() => service.periods.remove(december.id, 3)).details?.reason

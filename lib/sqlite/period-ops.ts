@@ -75,7 +75,7 @@ const isShown = (value: unknown): value is readonly ShownPay[] =>
  * The period operations of an engine (`commissionPeriodChannels`, `commissionPeriodOperations`):
  * the periods, a month with each person's pay as stored or as it would be computed now, a
  * computation (one undo step), the approval that makes a period final (no undo; by the period's
- * version, or by the days and what was shown), the payment, a statement and a person's last periods. Each
+ * version, or by the days and what was shown), taking that approval back, the payment, a statement and a person's last periods. Each
  * answers `{ ok: true, value }` or the refusal (`operationTable`).
  */
 const commissionPeriodOps = (
@@ -167,6 +167,12 @@ const commissionPeriodOps = (
         "id" in period
           ? periods.approve(period.id, period.version)
           : periods.approveShown(period),
+    }),
+    [channels.reopen]: operation({
+      input: input<{ id: string; version: number }>(() => versioned),
+      write: true,
+      run: ({ id: periodId, version: known }) =>
+        periods.reopen(periodId, known),
     }),
     ...(pay
       ? {

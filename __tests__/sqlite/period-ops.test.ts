@@ -80,6 +80,23 @@ describe("the period channels", () => {
     ).toMatchObject({ entries: [{ name: "Ali" }] });
   });
 
+  test("an approval taken back; it is no undo step", () => {
+    const { value, refused, ali, tracked, creditsOf } = build();
+    const { period } = value<ComputeResult>(
+      "commission.period.compute",
+      NOVEMBER
+    );
+    const { id, version } = value<Period>("commission.period.approve", period);
+    expect(refused("commission.period.reopen", { id }).fields).toEqual([
+      "version",
+    ]);
+    expect(
+      value<Period>("commission.period.reopen", { id, version }).status
+    ).toBe("computed");
+    expect(creditsOf(ali.id)).toEqual([]);
+    expect(tracked).toHaveLength(1);
+  });
+
   test("a payment, when the engine pays", () => {
     const { value, posted, refused } = build({ pays: "money" });
     const { period } = value<ComputeResult>(

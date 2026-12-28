@@ -30,6 +30,7 @@ describe("a month", () => {
       isOver: true,
       period: null,
       entries: [],
+      leftOut: 0,
     });
     expect(periods.month("2026-12").isOver).toBe(false);
     expect(() => periods.month("2026-13")).toThrow(TypeError);
@@ -810,4 +811,139 @@ test("the printed statement names a line by its source, never by an id", () => {
     "IE1",
     "İptal ya da iade: ödenen prim geri alındı",
   ]);
+});
+
+describe("an approval taken back", () => {
+  const start = (options: Parameters<typeof openEngine>[0] = {}) => {
+    const engine = openEngine(options);
+    const ali = engine.hire("Ali");
+    percent(engine);
+    const sell = (id: string, date: string, amount: number) =>
+      engine.sales.push({ id, staffId: ali.id, date, amount });
+    return { ...engine, ali, sell };
+  };
+
+  test("approved before the month ended: later work is counted and taken in", () => {
+    const { ali, sell, approve, periods, creditsOf, paysOf } = start();
+    sell("s1", "2026-12-03", 1_000);
+    const early = approve("2026-12");
+    expect(periods.month("2026-12").leftOut).toBe(0);
+    sell("s2", "2026-12-20", 5_000);
+    sell("s3", "2026-12-21", 0);
+    expect(periods.month("2026-12").leftOut).toBe(1);
+    const back = periods.reopen(early.id, early.version);
+    expect(back).toMatchObject({ status: "computed", approvedAt: null });
+    expect(creditsOf(ali.id)).toEqual([]);
+    // No final month: nothing is left out of a draft.
+    expect(periods.month("2026-12").leftOut).toBe(0);
+    approve("2026-12");
+    expect(paysOf("2026-12")).toEqual({ Ali: 600 });
+    expect(creditsOf(ali.id)).toEqual([["2026-12-31", 600]]);
+    expect(periods.month("2026-12").leftOut).toBe(0);
+  });
+
+  test("a sale refunded in full is not work left out", () => {
+    const { sell, approve, periods, refunds } = start();
+    sell("s1", "2026-11-03", 1_000);
+    approve("2026-11");
+    refunds.push({
+      date: "2026-12-02",
+      refundType: "sale.return",
+      refundId: "r1",
+      sourceType: "sale.line",
+      sourceId: "s1",
+    });
+    approve("2026-12");
+    expect(periods.month("2026-11").leftOut).toBe(0);
+  });
+
+  test("not while the person was paid it: their account would be left owing", () => {
+    const { ali, sell, approve, periods, account, creditsOf } = start();
+    sell("s1", "2026-11-03", 1_000);
+    const november = approve("2026-11");
+    const paid = account.pay({
+      kind: "advance",
+      staffId: ali.id,
+      date: "2026-12-10",
+      amount: 100,
+      method: "cash",
+    });
+    expect(paid).toBeDefined();
+    expect(
+      refusal(() => periods.reopen(november.id, november.version))
+    ).toMatchObject({
+      code: "BLOCKED",
+      details: { reason: "commissionPaidOut" },
+      message:
+        "Kasım 2026 primi Ali adlı kişiye ödenmiş; onay geri alınırsa kişi borçlu kalır. Önce o ödemeyi geri alın.",
+    });
+    expect(creditsOf(ali.id)).toEqual([["2026-11-30", 100]]);
+    expect(periods.month("2026-11").period?.status).toBe("approved");
+  });
+
+  test("someone who owed already is no obstacle", () => {
+    const { ali, sell, approve, periods, account, creditsOf } = start();
+    account.pay({
+      kind: "advance",
+      staffId: ali.id,
+      date: "2026-12-10",
+      amount: 5_000,
+      method: "cash",
+    });
+    sell("s1", "2026-11-03", 1_000);
+    const november = approve("2026-11");
+    periods.reopen(november.id, november.version);
+    expect(creditsOf(ali.id)).toEqual([]);
+  });
+
+  test("not once a later approved month took its deduction over, nor once it is paid", () => {
+    const engine = start({ pays: "money" });
+    const { sell, approve, periods } = engine;
+    sell("s1", "2026-11-03", -1_000);
+    const november = approve("2026-11");
+    sell("s2", "2026-12-03", 5_000);
+    const december = approve("2026-12");
+    expect(
+      refusal(() => periods.reopen(november.id, november.version)).details
+        ?.reason
+    ).toBe("periodCarriedOn");
+    const paid = periods.pay({
+      id: december.id,
+      version: december.version,
+      paidOn: "2026-12-15",
+      method: "cash",
+    });
+    const refused = refusal(() => periods.reopen(paid.id, paid.version));
+    expect([refused.code, refused.details?.reason]).toEqual([
+      "WRONG_STATUS",
+      "periodPaid",
+    ]);
+    expect(refusal(() => periods.reopen(MISSING, 1)).details?.reason).toBe(
+      "periodNotFound"
+    );
+  });
+
+  test("a period posted nowhere is only a draft again", () => {
+    const { sell, approve, periods } = start({ pays: "none" });
+    sell("s1", "2026-11-03", 1_000);
+    const { id, version } = approve("2026-11");
+    expect(periods.reopen(id, version).status).toBe("computed");
+  });
+
+  test("an account that cannot take the pay back is a wiring mistake; nothing is written", () => {
+    const { sell, approve, periods, data, service, account } = start();
+    sell("s1", "2026-11-03", 1_000);
+    const { id, version } = approve("2026-11");
+    for (const partial of [
+      { postCommission: account.postCommission },
+      { postCommission: account.postCommission, person: account.person },
+    ])
+      expect(() =>
+        commissionPeriods(data, service, {
+          facts: () => ({ facts: [] }),
+          account: partial,
+        }).reopen(id, version)
+      ).toThrow(TypeError);
+    expect(periods.month("2026-11").period?.status).toBe("approved");
+  });
 });

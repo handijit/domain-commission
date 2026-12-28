@@ -212,7 +212,8 @@ const useMonth = (month: string) => {
 /**
  * Ayın primini hesapla, one screen: the month, each person's prim with what it comes from, the
  * total, and the approval that computes the month and makes it final. Nothing is written before
- * it. A final month is shown as it was, and can be printed.
+ * it. A final month is shown as it was, can be printed, and its approval can be taken back until
+ * it is paid.
  */
 const CommissionPeriodWizard = ({
   month: first,
@@ -267,6 +268,16 @@ const CommissionPeriodWizard = ({
     if (isOnScreen()) onClose();
   };
 
+  const reopen = async (id: string, version: number): Promise<void> => {
+    try {
+      await call(channels.reopen, { id, version });
+      toast.success(say(t.reopened, { month: periodLabel(monthDays(month)) }));
+    } catch (error) {
+      toast.error(messageOf(error, texts.common.failed));
+    }
+    await renew();
+  };
+
   const locks = pays ? t.approvePays : t.approveAccount;
   const locked = pays ? t.lockedPays : t.lockedAccount;
   return (
@@ -317,6 +328,14 @@ const CommissionPeriodWizard = ({
                         {t.running}
                       </Alert>
                     )}
+                    {result.leftOut > 0 ? (
+                      <Alert tone="warning" testId="commission-left-out">
+                        {say(
+                          period?.status === "paid" ? t.leftOutPaid : t.leftOut,
+                          { count: result.leftOut }
+                        )}
+                      </Alert>
+                    ) : null}
                     <Warnings warnings={result.warnings} />
                     <People entries={result.entries} />
                     <FormGrid>
@@ -339,6 +358,17 @@ const CommissionPeriodWizard = ({
                           ]}
                         />
                       </FormGridItem>
+                      {period?.status === "approved" ? (
+                        <FormGridItem span={6}>
+                          <WriteButton
+                            type="button"
+                            variant={UIVariant.SECONDARY}
+                            onClick={() => reopen(period.id, period.version)}
+                          >
+                            {t.reopen}
+                          </WriteButton>
+                        </FormGridItem>
+                      ) : null}
                       {period === null ||
                       !isLocked ||
                       onPrint === undefined ? null : (

@@ -27,7 +27,7 @@ describe("the bridge", () => {
       COMMISSION_API_METHODS.length
     );
     expect(COMMISSION_WRITE_METHODS[0]).toBe("rules.save");
-    expect(COMMISSION_WRITE_METHODS).toHaveLength(21);
+    expect(COMMISSION_WRITE_METHODS).toHaveLength(22);
   });
 
   test("a screen's client over a dispatcher: nested methods, refusals with their class and fields", async () => {

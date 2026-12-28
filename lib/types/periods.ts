@@ -67,10 +67,15 @@ type CommissionBasis = {
 type CommissionMonth = PeriodDays & {
   readonly month: string;
   readonly label: string;
-  /** Whether the month's last day is behind; a job done after the approval is in no period. */
+  /** Whether the month's last day is behind; work done after the approval is `leftOut`. */
   readonly isOver: boolean;
   readonly period: Period | null;
   readonly entries: readonly CommissionBasis[];
+  /**
+   * How much work of a final month would earn something and is in no approved period: it was
+   * done after the approval. `reopen` and a new approval take it in. 0 for any other month.
+   */
+  readonly leftOut: number;
 };
 
 /** A month before its approval, as it would be approved now; a final one as it was. */
@@ -121,7 +126,7 @@ type CommissionPeriods = {
   /** Computes a period from the engine's facts, making it first when it is new. */
   readonly compute: (input: ComputePeriodInput) => ComputeResult;
   /**
-   * Makes a computed period final: its lines never change again. It is computed once more, and
+   * Makes a computed period final: its lines change only after `reopen`. It is computed once more, and
    * refused (`periodChanged`) when anyone's pay is not what was shown. With `account`, each
    * person's pay goes to their account in the same transaction.
    */
@@ -132,6 +137,13 @@ type CommissionPeriods = {
    * answers the approved period and writes nothing.
    */
   readonly approveShown: (input: ApproveShownInput) => Period;
+  /**
+   * Takes an approval back: the period is `computed` again, and with `account` each person's pay
+   * leaves their account. Refused when the period is paid (`periodPaid`), a later approved one
+   * builds on it (`periodCarriedOn`), or a person was paid it already and would be left owing
+   * (`commissionPaidOut`).
+   */
+  readonly reopen: (id: string, version: number) => Period;
   /** Pays an approved period's people through `money` and marks it paid, once. */
   readonly pay: (input: PayPeriodInput) => Period;
   readonly statement: (id: string, staffId?: string) => Statement;
@@ -150,6 +162,7 @@ type CommissionPeriodAction =
   | "preview"
   | "compute"
   | "approve"
+  | "reopen"
   | "pay"
   | "statement"
   | "ofStaff";

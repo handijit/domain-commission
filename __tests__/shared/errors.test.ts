@@ -25,6 +25,7 @@ describe("refusals", () => {
     ) as CommissionRefusal[]) {
       const error = commissionError(COMMISSION_TEXTS, reason, {
         label: "Kasım",
+        next: "Aralık",
         status: "x",
         step: "sales",
         name: "Plan",

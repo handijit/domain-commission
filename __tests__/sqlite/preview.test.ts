@@ -90,6 +90,8 @@ describe("a month before its approval", () => {
     });
     expect(engine.periods.preview("2026-11")).toEqual({
       ...before,
+      // The late sale changes no pay; it is told.
+      leftOut: 1,
       totalAmount: 300,
       warnings: [],
     });

@@ -19,7 +19,7 @@ import type { CommissionTexts } from "./texts";
  * - `WRONG_STATUS`: the period or the dispute is not in a status the operation takes.
  * - `BLOCKED`: something stands in the way (an undecided dispute, a plan without a revision on
  *   the day, a computed line that only a recompute changes).
- * - `PERIOD_LOCKED`: the period is approved or paid; its lines never change again.
+ * - `PERIOD_LOCKED`: the period is approved or paid; its lines do not change while it is.
  *
  * `details.reason` names the refusal (`CommissionRefusal`). A stale `version` is data's
  * `VERSION_CONFLICT`.
@@ -51,6 +51,9 @@ const COMMISSION_REFUSAL_CODES: Readonly<
   periodChanged: "CONFLICT",
   periodNotComputed: "WRONG_STATUS",
   periodStatus: "WRONG_STATUS",
+  periodPaid: "WRONG_STATUS",
+  periodCarriedOn: "BLOCKED",
+  commissionPaidOut: "BLOCKED",
   periodNoSteps: "WRONG_STATUS",
   approvalStep: "WRONG_STATUS",
   disputeStatus: "WRONG_STATUS",

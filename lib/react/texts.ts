@@ -27,7 +27,15 @@ const COMMISSION_SCREEN_TEXTS = {
       "Primi hesaplanacak ay; o ay tamamlanan işlerden ve prim kurallarından hesaplanır.",
     people: "Kişi başına prim",
     peopleHint: "Her kişinin primi ve dayandığı işler.",
-    lockedHint: "Bu ayın primi onaylandı; onaylı prim değişmez.",
+    lockedHint: "Bu ayın primi onaylandı; onay durdukça tutarlar değişmez.",
+    /** Work done after the approval, and the way to take it in. */
+    leftOut:
+      "{count} {jobLower} bu ayın primine girmedi; onaydan sonra tamamlandı ya da kuralı sonradan yazıldı. Eklemek için onayı geri alıp yeniden onaylayın.",
+    leftOutPaid:
+      "{count} {jobLower} bu ayın primine girmedi; onaydan sonra tamamlandı ya da kuralı sonradan yazıldı. Bu ayın primi ödendiği için onay geri alınamaz.",
+    reopen: "Onayı geri al",
+    reopened:
+      "{month} priminin onayı geri alındı; tutarları denetleyip yeniden onaylayın.",
     empty:
       "Bu ay prim doğuran iş yok. Prim kurallarını ve işi yapanı kontrol edin.",
     more: "ve {count} {jobLower} daha",
@@ -35,7 +43,7 @@ const COMMISSION_SCREEN_TEXTS = {
     warnings: "Prim yazılmayan kayıtlar",
     warning: "{reason}: {count} kayıt",
     running:
-      "Bu ay henüz bitmedi; onaydan sonra tamamlanan işin primi bu aya yazılmaz.",
+      "Bu ay henüz bitmedi. Onaydan sonra iş tamamlanırsa onayı geri alıp yeniden onaylamanız gerekir.",
     approval: "Onay",
     peopleCount: "Prim alan",
     total: "Toplam prim",

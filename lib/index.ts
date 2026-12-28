@@ -14,6 +14,7 @@ import {
   createCommissionDispatcher,
 } from "./shared/api-methods";
 import {
+  calculateBaseLines,
   calculatePlanLines,
   calculateRuleLines,
   carryOutLines,
@@ -83,6 +84,7 @@ import {
 export {
   ACCRUALS,
   asCommissionClient,
+  calculateBaseLines,
   calculatePlanLines,
   calculateRuleLines,
   carryOutLines,

@@ -777,6 +777,67 @@ const createPeriods = (
       );
     });
 
+  /**
+   * The approved period that builds on this one, by name: for a rule period the one its uncovered
+   * deduction was carried into; for a plan's, whose sales vest across periods, any later one.
+   */
+  const builtOn = (item: Period): string | undefined =>
+    (item.planId === null
+      ? x.get<{ label: string }>(
+          `SELECT p.label FROM commission_line o
+             JOIN commission_line c ON c.ref_type = '${COMMISSION_RECORD_TYPES.line}' AND c.ref_id = o.id
+             JOIN commission_period p ON p.id = c.period_id
+            WHERE o.period_id = ? AND o.kind = 'carry_out' AND o.deleted_at IS NULL
+              AND c.kind = 'carry_in' AND c.deleted_at IS NULL
+              AND p.deleted_at IS NULL AND p.status IN ('approved', 'paid')`,
+          item.id
+        )
+      : x.get<{ label: string }>(
+          `SELECT label FROM commission_period
+            WHERE plan_id = ? AND starts_on > ? AND deleted_at IS NULL
+              AND status IN ('approved', 'paid')
+            ORDER BY starts_on DESC`,
+          item.planId,
+          item.endsOn
+        )
+    )?.label;
+
+  const reopen: PeriodApi["reopen"] = (id, version) =>
+    x.tx(() => {
+      const item = period(id);
+      if (item.status === "paid") x.fail("periodPaid", { label: item.label });
+      expect(item, ["approved"]);
+      noOpenDisputes(item);
+      const next = builtOn(item);
+      if (next !== undefined)
+        x.fail("periodCarriedOn", { label: item.label, next });
+      for (const row of x.all<{
+        id: string;
+        version: number;
+        staff_name: string;
+        export_ref: string | null;
+      }>(
+        "SELECT id, version, staff_name, export_ref FROM commission_extra_payment WHERE period_id = ? AND deleted_at IS NULL",
+        item.id
+      )) {
+        if (row.export_ref !== null)
+          x.fail("payoutExported", {
+            name: row.staff_name,
+            ref: row.export_ref,
+          });
+        x.stores.extraPayment.remove(row.id, row.version);
+      }
+      const updated = toPeriod(
+        x.stores.period.update(item.id, version, {
+          status: "computed",
+          approvals: [],
+          approved_at: null,
+        }) as PeriodRow
+      );
+      x.emit({ type: "commission.period.reopened", period: updated });
+      return updated;
+    });
+
   const markPaid: PeriodApi["markPaid"] = (id, version, input) =>
     x.tx(() => {
       const item = period(id);
@@ -861,6 +922,7 @@ const createPeriods = (
       submit,
       approve,
       returnToDraft,
+      reopen,
       markPaid,
     },
     lines: { list: linesList, addAdjustment, removeAdjustment },

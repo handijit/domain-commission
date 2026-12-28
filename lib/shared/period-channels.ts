@@ -15,6 +15,7 @@ const ACTIONS: Readonly<
   ofStaff: { name: "staff", access: "read" },
   compute: { name: "period.compute", access: "write" },
   approve: { name: "period.approve", access: "write" },
+  reopen: { name: "period.reopen", access: "write" },
   pay: { name: "period.pay", access: "write" },
 });
 

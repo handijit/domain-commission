@@ -84,6 +84,13 @@ type PeriodApi = {
   approve: (id: string, version: number, step?: string) => Period;
   /** Sends a period in approval back to `computed`, clearing its approvals. */
   returnToDraft: (id: string, version: number, reason: string) => Period;
+  /**
+   * Takes the approval of a period not paid yet back: it is `computed` again and its lines may
+   * change. Refused once it is paid (`periodPaid`), its payment list was exported
+   * (`payoutExported`) or a later approved period builds on it (`periodCarriedOn`). A payment
+   * list prepared and not exported goes with the approval.
+   */
+  reopen: (id: string, version: number) => Period;
   /** Marks an approved period paid. */
   markPaid: (
     id: string,
