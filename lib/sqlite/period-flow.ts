@@ -41,7 +41,7 @@ const STAFF_PERIODS = 12;
 /** What the periods use of the staff account; `reopen` needs all of it. */
 type CommissionAccount = Pick<StaffAccount, "postCommission"> & {
   readonly person?: StaffAccount["person"];
-  /** Takes a period's pay off the accounts (`@handijitcom/domain-employee` after 1.8.1). */
+  /** Takes a period's pay off the accounts (`@handijitcom/domain-employee` 1.9.0). */
   readonly unpostCommission?: (period: {
     readonly periodId: string;
   }) => unknown;
