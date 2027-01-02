@@ -437,3 +437,28 @@ test("a paid month tells what it left out; its approval stays", async () => {
   );
   expect(screen.queryByRole("button", { name: T.reopen })).toBeNull();
 });
+
+test("a long name and the jobs take a second line, so the amounts beside them stay in sight", async () => {
+  const engine = screenEngine();
+  const person = engine.hire(
+    "Küçükosmanoğulları Yedek Parça Sanayi ve Ticaret Limited Şirketi"
+  );
+  engine.service.rules.save({
+    name: "%10",
+    method: "percent",
+    ratePpm: 100_000,
+  });
+  engine.sales.push({
+    id: "s1",
+    staffId: person.id,
+    date: "2026-11-03",
+    amount: 1_234_567_890,
+  });
+  mount(engine, <CommissionPeriodWizard onClose={vi.fn()} />);
+  const table = (await people()) as HTMLTableElement;
+  const row = table.tBodies[0]?.rows[0] as HTMLTableRowElement;
+  const [name, jobs] = row.cells;
+  expect(row.textContent).toContain("1.234.567,89 TL");
+  for (const cell of [name, jobs])
+    expect(cell?.className).toContain("cell--wrapped");
+});

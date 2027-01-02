@@ -66,7 +66,9 @@ const CommissionTab = ({
             render: (row) => row.period,
           },
           {
+            // A long job takes a second line: the amounts after it stay in sight.
             key: "source",
+            isWrapped: true,
             label: words.job,
             isAlwaysVisible: true,
             render: (row) => (

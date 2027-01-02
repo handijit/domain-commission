@@ -120,7 +120,9 @@ const People = ({
       emptyMessage={t.empty}
       columns={[
         {
+          // A long name and many jobs take a second line: the amounts after them stay in sight.
           key: "name",
+          isWrapped: true,
           label: words.person,
           isAlwaysVisible: true,
           render: (row) => (
@@ -132,6 +134,7 @@ const People = ({
         },
         {
           key: "sources",
+          isWrapped: true,
           label: words.jobs,
           render: (row) => <Sources sources={row.sources} />,
         },

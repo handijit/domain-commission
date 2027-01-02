@@ -6,6 +6,17 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.8.1] - 2027-01-02
+
+### Changed
+
+- Requires `@handijitcom/ui` 4.36.3.
+
+### Fixed
+
+- A long name and a person's many jobs take a second line in `CommissionPeriodWizard` and `CommissionTab`: the amounts
+  beside them no longer leave a window of 1280 pixels.
+
 ## [1.8.0] - 2026-12-28
 
 ### Added
